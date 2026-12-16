@@ -135,6 +135,7 @@ export const API_ROUTES = {
 
   // Connection Logs
   CONNECTION_LOGS: '/api/connection/logs',
+  CONNECTION_OUTAGES: '/api/connection/outages',
 
   // Notifications
   NOTIFICATIONS: '/api/notifications'

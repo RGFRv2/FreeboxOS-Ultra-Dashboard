@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { freeboxApi } from '../services/freeboxApi.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
+import { outageMonitor } from '../services/outageMonitor.js';
 
 const router = Router();
 
@@ -72,6 +73,12 @@ router.get('/logs', asyncHandler(async (_req, res) => {
   const result = await freeboxApi.getConnectionLogs();
   res.json(result);
 }));
+
+// GET /api/connection/outages - Box restarts, unreachable periods and internet
+// outages recorded by the dashboard (newest first)
+router.get('/outages', (_req, res) => {
+  res.json({ success: true, result: outageMonitor.getHistory() });
+});
 
 // PUT /api/connection/config - Update connection config
 router.put('/config', asyncHandler(async (req, res) => {

@@ -3,6 +3,8 @@ import { freeboxApi } from '../services/freeboxApi.js';
 import { modelDetection } from '../services/modelDetection.js';
 import { connectionWebSocket } from '../services/connectionWebSocket.js';
 import { freeboxNativeWebSocket } from '../services/freeboxNativeWebSocket.js';
+import { openFreeboxSession } from '../services/freeboxSession.js';
+import { outageMonitor } from '../services/outageMonitor.js';
 import { asyncHandler, createError } from '../middleware/errorHandler.js';
 
 const router = Router();
@@ -39,19 +41,13 @@ router.post('/login', asyncHandler(async (_req, res) => {
     throw createError('App not registered. Please register first.', 401, 'NOT_REGISTERED');
   }
 
-  const session = await freeboxApi.login();
-
-  // Detect model capabilities after successful login
-  const capabilities = await modelDetection.detectModel();
-
-  // Notify WebSocket services
-  connectionWebSocket.onLogin();
-  freeboxNativeWebSocket.onLogin(); // Start native Freebox WebSocket (API v8+)
+  const { permissions, capabilities } = await openFreeboxSession();
+  outageMonitor.setAutoLogin(true);
 
   res.json({
     success: true,
     result: {
-      permissions: session.permissions,
+      permissions,
       capabilities,
       message: 'Login successful'
     }
@@ -61,6 +57,8 @@ router.post('/login', asyncHandler(async (_req, res) => {
 // POST /api/auth/logout - Close session
 router.post('/logout', asyncHandler(async (_req, res) => {
   await freeboxApi.logout();
+  // An explicit logout also stops the outage monitor from reopening the session
+  outageMonitor.setAutoLogin(false);
   // Clear cached capabilities on logout
   modelDetection.clearCache();
   // Notify WebSocket services

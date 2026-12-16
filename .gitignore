@@ -37,3 +37,5 @@ dashboard_password
 # Claude Code
 .claude
 .reboot_schedule.json
+.outage_history.json
+.outage_history.json.tmp

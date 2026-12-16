@@ -26,6 +26,8 @@ dist-server/
 freebox_token.json
 .freebox_token
 .reboot_schedule.json
+.outage_history.json
+.outage_history.json.tmp
 dashboard_password
 data/
 

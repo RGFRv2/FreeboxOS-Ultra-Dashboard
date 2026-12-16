@@ -10,7 +10,7 @@ export default defineConfig({
     // SECURITY: never serve local secrets/state files from the project root
     fs: {
       deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '.freebox_token', 'freebox_token.json',
-        'dashboard_password', '.reboot_schedule.json', 'data/**']
+        'dashboard_password', '.reboot_schedule.json', '.outage_history.json*', 'data/**']
     },
     proxy: {
       '/api': {
