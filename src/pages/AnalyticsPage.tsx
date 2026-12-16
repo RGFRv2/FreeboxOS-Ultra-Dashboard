@@ -42,6 +42,7 @@ import { computeDailyAvailability, describeDay } from '../utils/dailyAvailabilit
 import { useCapabilitiesStore } from '../stores/capabilitiesStore';
 import { DeviceTypeIcon } from '../components/ui/DeviceTypeIcon';
 import { OutageHistory } from '../components/widgets/OutageHistory';
+import { Tooltip as UiTooltip } from '../components/ui/Tooltip';
 import { formatSpeed, formatBitrate } from '../utils/constants';
 import { DEVICE_TYPE_LABELS } from '../utils/deviceTypes';
 import { buildWifiBandSummary } from '../utils/wifiBands';
@@ -869,18 +870,26 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({ onBack }) => {
                               key={dev.id}
                               className="flex items-center justify-between gap-2 text-xs py-1 px-1.5 rounded bg-[#141414]/80"
                             >
-                              <div className="flex items-center gap-2 min-w-0">
+                              <div className="flex items-center gap-2 min-w-0 flex-1">
                                 <DeviceTypeIcon
                                   type={dev.type}
                                   isRepeater={dev.isRepeater}
                                   active={dev.active}
                                   size={14}
+                                  className="shrink-0"
                                 />
-                                <span className="text-gray-200 truncate">{dev.name}</span>
+                                <span className="text-gray-200 truncate min-w-0" title={dev.name}>
+                                  {dev.name}
+                                </span>
                                 {parentName && (
-                                  <span className="text-[10px] text-violet-400/90 shrink-0 truncate max-w-24">
-                                    via {parentName}
-                                  </span>
+                                  <UiTooltip
+                                    content={`via ${parentName}`}
+                                    className="min-w-0 md:shrink-0 md:max-w-[calc(100%-5rem)] cursor-pointer md:cursor-default"
+                                  >
+                                    <span className="block truncate max-w-28 md:max-w-none text-[10px] text-violet-400/90 max-md:underline max-md:decoration-dotted max-md:decoration-violet-400/50 max-md:underline-offset-2">
+                                      via {parentName}
+                                    </span>
+                                  </UiTooltip>
                                 )}
                               </div>
                               <span className="text-[10px] font-mono text-gray-500 whitespace-nowrap shrink-0">
