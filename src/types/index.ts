@@ -64,6 +64,8 @@ export interface WifiNetwork {
   channelWidth: number;
   channel: number;
   active: boolean;
+  /** Seconds left in the DFS radar check (5 GHz) before the radio can transmit */
+  dfsRemaining?: number;
   connectedDevices: number;
   load: number;
 }

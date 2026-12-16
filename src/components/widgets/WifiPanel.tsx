@@ -176,6 +176,11 @@ export const WifiPanel: React.FC<WifiPanelProps> = ({ networks, onToggle }) => {
                   <div className="text-xs text-gray-500">
                     WIFI {net.band} / {net.channelWidth} MHz / Canal {net.channel || 'Auto'}
                   </div>
+                  {net.dfsRemaining !== undefined && (
+                    <div className="text-xs text-amber-400" title="Détection radar obligatoire sur ce canal avant d'émettre">
+                      Attente DFS{net.dfsRemaining > 0 ? ` · ${Math.ceil(net.dfsRemaining / 60)} min restantes` : ''}
+                    </div>
+                  )}
                 </div>
                 <div className="flex items-center gap-2">
                   <Toggle
