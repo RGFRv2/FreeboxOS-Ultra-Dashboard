@@ -180,6 +180,29 @@ describe('DeviceRateTracker & switch-port rate attribution', () => {
     assert.equal(second.rate_up, 2_000);
   });
 
+  it('does not attribute box-port counters to Ethernet hosts plugged into the gateway', () => {
+    const tracker = new DeviceRateTracker();
+    // Two hosts behind a mesh router on the same box port: the box reports the port counters for both
+    const poll = (bytes: number, nowMs: number) =>
+      tracker.enrichHosts(
+        ['AA:00:00:00:00:01', 'AA:00:00:00:00:02'].map((mac, i) =>
+          makeHost({
+            id: `behind-mesh-${i}`,
+            mac,
+            access_point: { connectivity_type: 'ethernet', type: 'gateway', tx_bytes: bytes + i, rx_bytes: bytes + i },
+          })
+        ),
+        {},
+        nowMs
+      );
+
+    poll(1_000_000, 10_000);
+    for (const host of poll(4_000_000, 13_000)) {
+      assert.equal(host.rate_down, 0);
+      assert.equal(host.rate_up, 0);
+    }
+  });
+
   it('drops cleanly to 0 when byte counters stop changing', () => {
     const tracker = new DeviceRateTracker();
     const makePollHost = (txBytes: number, rxBytes: number) =>
