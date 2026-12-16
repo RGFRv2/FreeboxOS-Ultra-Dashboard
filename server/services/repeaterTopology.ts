@@ -215,7 +215,14 @@ export function isRepeaterHost(
 
   const primary = stripAccents(host.primary_name || '').toLowerCase();
   const def = stripAccents(host.default_name || '').toLowerCase();
-  if (/repeteur|repeater|\brp01\b/i.test(primary) || /repeteur|repeater|\brp01\b/i.test(def)) {
+  // Name match only for Freebox (or unknown) vendors: third-party devices are
+  // often named "...-Repeater" (e.g. a Zigbee doorbell repeater).
+  const vendorName = (host.vendor_name || '').trim();
+  const freeboxOrUnknownVendor = !vendorName || /freebox|free\s*sas/i.test(vendorName);
+  if (
+    freeboxOrUnknownVendor &&
+    (/repeteur|repeater|\brp01\b/i.test(primary) || /repeteur|repeater|\brp01\b/i.test(def))
+  ) {
     return true;
   }
 
