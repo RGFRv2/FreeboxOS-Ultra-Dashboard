@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import express from 'express';
 import lan from '../lan.js';
 import { errorHandler } from '../../middleware/errorHandler.js';
+import { freeboxHttp } from '../../services/freeboxTls.js';
 
 test('reboot addresses only the requested repeater and forwards Freebox failures', async t => {
   const app = express();
@@ -16,7 +17,8 @@ test('reboot addresses only the requested repeater and forwards Freebox failures
   assert.ok(address && typeof address !== 'string');
   const localFetch = globalThis.fetch;
   const calls: string[] = [];
-  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+  // Freebox requests go through the pinned-TLS client, not globalThis.fetch
+  t.mock.method(freeboxHttp, 'fetch', async (url: string, options: RequestInit) => {
     calls.push(`${options.method} ${new URL(url).pathname}`);
     assert.equal(options.body, '{}');
     return Response.json(calls.length === 1 ? { success: true } :
