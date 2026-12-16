@@ -3,6 +3,7 @@ import { api } from '../api/client';
 import { API_ROUTES } from '../utils/constants';
 import type { AuthStatus, RegistrationStatus, Permissions } from '../types/api';
 import { useCapabilitiesStore, type FreeboxCapabilities } from './capabilitiesStore';
+import { nextRegistrationStep } from '../utils/registrationPolling';
 
 interface AuthState {
   isRegistered: boolean;
@@ -19,7 +20,7 @@ interface AuthState {
   // Actions
   checkAuth: () => Promise<void>;
   register: () => Promise<void>;
-  checkRegistrationStatus: () => Promise<void>;
+  checkRegistrationStatus: (failures?: number) => Promise<void>;
   login: () => Promise<void>;
   logout: () => Promise<void>;
   setFreeboxUrl: (url: string) => Promise<boolean>;
@@ -113,36 +114,36 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
   },
 
-  checkRegistrationStatus: async () => {
+  checkRegistrationStatus: async (failures = 0) => {
     const { trackId } = get();
     if (!trackId) return;
 
+    let status: RegistrationStatus['status'] | null = null;
     try {
       const response = await api.get<RegistrationStatus>(
         `${API_ROUTES.AUTH_STATUS}/${trackId}`
       );
       if (response.success && response.result) {
-        const status = response.result.status;
-        set({ registrationStatus: status });
-
-        if (status === 'granted') {
-          set({ isRegistered: true, isRegistering: false });
-          // Auto-login after registration
-          get().login();
-        } else if (status === 'denied' || status === 'timeout') {
-          set({
-            isRegistering: false,
-            error: status === 'denied'
-              ? 'Registration denied on Freebox'
-              : 'Registration timed out'
-          });
-        } else if (status === 'pending') {
-          // Continue polling
-          setTimeout(() => get().checkRegistrationStatus(), 1000);
-        }
+        status = response.result.status;
       }
     } catch {
-      set({ isRegistering: false, error: 'Failed to check registration status' });
+      // Treated as a failed check below
+    }
+
+    // A newer registration (or a reset) replaced this one: let it poll alone
+    if (get().trackId !== trackId || !get().isRegistering) return;
+
+    const step = nextRegistrationStep(status, failures);
+    if (status) set({ registrationStatus: status });
+
+    if (step.action === 'granted') {
+      set({ isRegistered: true, isRegistering: false });
+      // Auto-login after registration
+      get().login();
+    } else if (step.action === 'poll') {
+      setTimeout(() => get().checkRegistrationStatus(step.failures), step.delayMs);
+    } else {
+      set({ isRegistering: false, error: step.error });
     }
   },
 

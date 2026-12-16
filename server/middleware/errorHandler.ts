@@ -3,6 +3,8 @@ import { Request, Response, NextFunction } from 'express';
 export interface ApiError extends Error {
   statusCode?: number;
   code?: string;
+  /** Set on 5xx errors whose message is safe and useful to show the user */
+  expose?: boolean;
 }
 
 export const errorHandler = (
@@ -15,7 +17,7 @@ export const errorHandler = (
 
   const statusCode = err.statusCode || 500;
   // SECURITY: don't leak internal error details to the client for 5xx
-  const message = statusCode >= 500 ? 'Internal server error' : (err.message || 'Error');
+  const message = statusCode >= 500 && !err.expose ? 'Internal server error' : (err.message || 'Error');
   const code = err.code || 'INTERNAL_ERROR';
 
   res.status(statusCode).json({
