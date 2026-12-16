@@ -38,8 +38,22 @@ router.get('/channels', asyncHandler(async (_req, res) => {
 }));
 
 // GET /api/tv/logo/:file - Channel logo proxied from the box (same origin, pinned TLS)
-const logoCache = new Map<string, {contentType: string; body: Buffer}>();
-const LOGO_CACHE_MAX = 2000;
+// Logo cache bounded in bytes (oldest entries evicted first); concurrent
+// requests for the same logo share one fetch.
+type Logo = { contentType: string; body: Buffer };
+const logoCache = new Map<string, Logo>();
+const logoInflight = new Map<string, Promise<Logo | null>>();
+const LOGO_CACHE_MAX_BYTES = 8 * 1024 * 1024;
+let logoCacheBytes = 0;
+function cacheLogo(file: string, logo: Logo) {
+  logoCache.set(file, logo);
+  logoCacheBytes += logo.body.length;
+  for (const [key, entry] of logoCache) {
+    if (logoCacheBytes <= LOGO_CACHE_MAX_BYTES) break;
+    logoCache.delete(key);
+    logoCacheBytes -= entry.body.length;
+  }
+}
 router.get('/logo/:file', asyncHandler(async (req, res) => {
   const file = String(req.params.file);
   if (!/^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*\.(png|jpe?g|gif|webp|svg)$/i.test(file)) {
@@ -48,8 +62,13 @@ router.get('/logo/:file', asyncHandler(async (req, res) => {
   }
   let logo = logoCache.get(file) ?? null;
   if (!logo) {
-    logo = await freeboxApi.getChannelLogo(file);
-    if (logo && logoCache.size < LOGO_CACHE_MAX) logoCache.set(file, logo);
+    let pending = logoInflight.get(file);
+    if (!pending) {
+      pending = freeboxApi.getChannelLogo(file).finally(() => logoInflight.delete(file));
+      logoInflight.set(file, pending);
+    }
+    logo = await pending;
+    if (logo && !logoCache.has(file)) cacheLogo(file, logo);
   }
   if (!logo) {
     res.status(404).end();

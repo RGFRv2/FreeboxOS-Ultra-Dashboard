@@ -35,7 +35,7 @@ interface VersionInfo {
 
 // Channel logos: logo_url values returned by /tv/channels all live under this path.
 export const TV_LOGO_PATH = '/api/latest/tv/img/channels/logos68x60';
-const TV_LOGO_MAX_BYTES = 512 * 1024;
+const TV_LOGO_MAX_BYTES = 256 * 1024;
 
 export class FreeboxApiService {
     private baseUrl: string;
@@ -46,7 +46,7 @@ export class FreeboxApiService {
     private versionInfo: VersionInfo | null = null;
 
     constructor() {
-        this.baseUrl = config.freebox.url;
+        this.baseUrl = config.freebox.url.trim().replace(/\/+$/, '');
         if (!isSecureFreeboxUrl(this.baseUrl)) {
             console.error('[FreeboxAPI] FREEBOX_URL must use https:// (requests to it will be refused)');
         }
@@ -927,9 +927,26 @@ export class FreeboxApiService {
         try {
             const response = await freeboxHttp.fetch(url, {signal: AbortSignal.timeout(config.freebox.requestTimeout)});
             const contentType = response.headers.get('content-type') || '';
-            if (!response.ok || !contentType.startsWith('image/')) return null;
-            const body = Buffer.from(await response.arrayBuffer());
-            return body.length <= TV_LOGO_MAX_BYTES ? {contentType, body} : null;
+            const declared = Number(response.headers.get('content-length') || 0);
+            if (!response.ok || !contentType.startsWith('image/') || declared > TV_LOGO_MAX_BYTES || !response.body) {
+                await response.body?.cancel();
+                return null;
+            }
+            // Read at most TV_LOGO_MAX_BYTES, whatever Content-Length said
+            const chunks: Uint8Array[] = [];
+            let size = 0;
+            const reader = response.body.getReader();
+            for (;;) {
+                const {done, value} = await reader.read();
+                if (done) break;
+                size += value.byteLength;
+                if (size > TV_LOGO_MAX_BYTES) {
+                    await reader.cancel();
+                    return null;
+                }
+                chunks.push(value);
+            }
+            return {contentType, body: Buffer.concat(chunks)};
         } catch {
             return null;
         }

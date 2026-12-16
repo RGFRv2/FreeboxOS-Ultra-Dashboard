@@ -93,14 +93,13 @@ const freeboxAgent = new Agent({ connect: freeboxTlsOptions });
 export const freeboxTlsVerify = tlsVerify;
 
 /**
- * Whether a Freebox URL may carry the session token. With verification on, only
- * HTTPS is accepted: a plain http:// FREEBOX_URL or FREEBOX_ALLOWED_URLS entry
- * would otherwise send X-Fbx-App-Auth in clear text on the LAN.
+ * Whether a Freebox URL may carry the session token: HTTPS only, even with
+ * FREEBOX_TLS_VERIFY=false (that switch disables certificate checks, never
+ * encryption). A plain http:// URL would send X-Fbx-App-Auth in clear text.
  */
 export function isSecureFreeboxUrl(url: string): boolean {
   try {
-    const { protocol } = new URL(url);
-    return protocol === 'https:' || (!tlsVerify && protocol === 'http:');
+    return new URL(url).protocol === 'https:';
   } catch {
     return false;
   }
@@ -108,8 +107,7 @@ export function isSecureFreeboxUrl(url: string): boolean {
 
 /**
  * HTTP client bound to the Freebox TLS policy. Use freeboxHttp.fetch for every
- * Freebox request. It refuses non-HTTPS URLs (unless verification is disabled)
- * and redirects, so the token never follows a redirect to another origin.
+ * Freebox request. It refuses non-HTTPS URLs and redirects, so the token never follows a redirect to another origin.
  * It is an object property so tests can mock it
  * (t.mock.method(freeboxHttp, 'fetch', ...)).
  */
