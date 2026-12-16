@@ -1,3 +1,4 @@
+import { wifiSignal } from '../utils/wifiSignal';
 import { repeaterLink, useRepeaterModal } from '../components/modals/RepeaterModal';
 import React, { useEffect, useRef, useMemo, useState, useCallback } from 'react';
 import {
@@ -358,7 +359,7 @@ const DeviceNode: React.FC<{
   const cardHeight = isRepeaterNode ? REPEATER_CARD_HEIGHT : CARD_HEIGHT;
   const bandLabel = device.connection === 'wifi' ? formatBandBadge(device.accessPoint?.band) : null;
   const signal = device.active && device.connection === 'wifi' ? device.accessPoint?.signal : undefined;
-  const signalLabel = signal != null && signal >= -127 && signal < 0 ? `${signal} dBm` : null;
+  const quality = wifiSignal(signal);
   const formattedMac = device.mac ? device.mac.toUpperCase() : null;
 
   const tooltip = [
@@ -367,7 +368,7 @@ const DeviceNode: React.FC<{
     formattedMac,
     parentName ? `Connecté via ${parentName}` : undefined,
     bandLabel ? `Bande ${bandLabel}` : undefined,
-    signalLabel ? `Signal ${signalLabel}` : undefined,
+    quality?.title,
   ]
     .filter(Boolean)
     .join(' • ');
@@ -440,12 +441,12 @@ const DeviceNode: React.FC<{
             {device.isRepeater && <>{repeaterLink(device)} · </>}{childCount} appareil{childCount > 1 ? 's' : ''}
           </span>
         )}
-        {(device.ip || (!device.isRepeater && signalLabel)) && (
+        {(device.ip || (!device.isRepeater && quality)) && (
           <div className="flex items-center gap-1 text-[9px] leading-tight whitespace-nowrap">
             {device.ip && <span className="text-gray-500 font-mono">{device.ip}</span>}
-            {!device.isRepeater && signalLabel && (
-              <span className="rounded bg-blue-500/15 px-1 text-blue-300 font-medium tabular-nums">
-                {signalLabel}
+            {!device.isRepeater && quality && (
+              <span title={quality.title} className={`rounded bg-white/5 px-1 font-medium ${quality.color}`}>
+                {quality.label}
               </span>
             )}
           </div>

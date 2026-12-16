@@ -1,3 +1,4 @@
+import { wifiSignal } from '../utils/wifiSignal';
 import React, { useEffect, useState } from 'react';
 import {
   Activity,
@@ -858,6 +859,7 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({ onBack }) => {
                     {parentCount > 0 ? (
                       <div className="mt-3 pt-3 border-t border-gray-800/80 space-y-1.5 max-h-56 overflow-y-auto pr-1">
                         {band.devices.map((dev) => {
+                          const quality = wifiSignal(dev.accessPoint?.signal);
                           const parentName = dev.parentId ? deviceNameById.get(dev.parentId) : undefined;
                           return (
                             <div
@@ -879,8 +881,8 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({ onBack }) => {
                                 )}
                               </div>
                               <span className="text-[10px] font-mono text-gray-500 whitespace-nowrap shrink-0">
-                                {dev.accessPoint?.signal != null
-                                  ? `${dev.accessPoint.signal} dBm`
+                                {quality
+                                  ? <span title={quality.title} className={quality.color}>{quality.label}</span>
                                   : dev.ip || ''}
                               </span>
                             </div>

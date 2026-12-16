@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { RotateCw, X } from 'lucide-react';
+import { wifiSignal } from '../../utils/wifiSignal';
 import { api } from '../../api/client';
 import type { Device } from '../../types';
 
@@ -7,8 +8,10 @@ export function repeaterLink(device: Device) {
   if (!device.active) return 'Hors ligne';
   if (device.connection === 'ethernet') return 'Ethernet';
   if (device.connection !== 'wifi') return 'Liaison inconnue';
-  const signal = device.accessPoint?.signal;
-  return signal == null ? 'Wi-Fi' : `Wi-Fi · ${signal} dBm`;
+  const quality = wifiSignal(device.accessPoint?.signal);
+  return quality
+    ? <>Wi-Fi · <span title={quality.title} className={quality.color}>{quality.label}</span></>
+    : 'Wi-Fi';
 }
 
 export function useRepeaterModal(devices: Device[]) {
@@ -56,7 +59,7 @@ const RepeaterModal: React.FC<{ device: Device; close: () => void }> = ({ device
         <button aria-label="Fermer" onClick={close} className="p-1 text-gray-400 hover:text-white"><X size={18} /></button>
       </div>
       <p className="mt-4 text-sm">{repeaterLink(device)}</p>
-      {device.active && device.connection === 'wifi' && device.accessPoint?.signal == null &&
+      {device.active && device.connection === 'wifi' && !wifiSignal(device.accessPoint?.signal) &&
         <p className="text-xs text-gray-400">Puissance du signal indisponible</p>}
       <p className="mt-1 text-xs text-gray-400">{[device.ip, device.mac].filter(Boolean).join(' · ')}</p>
       <div className="mt-5 border-t border-gray-800 pt-4 text-sm" aria-live="polite">
