@@ -169,7 +169,11 @@ export const useWifiStore = create<WifiState>((set, get) => ({
                 primary_channel?: number;
                 channel_usage?: number;
                 dfs_cac_remaining_time?: number;
+                state?: string;
               } | undefined;
+              // A 5 GHz radio on a DFS channel listens for radars (~10 min)
+              // before transmitting: the network is on, just not active yet.
+              const inDfsCheck = apStatus?.state === 'dfs';
 
               const apConfig = matchingAp?.config as {
                 channel_width?: string | number;
@@ -202,7 +206,8 @@ export const useWifiStore = create<WifiState>((set, get) => ({
                   band,
                   channelWidth,
                   channel: apStatus?.primary_channel || apConfig?.primary_channel || 0,
-                  active: b.status?.state === 'active',
+                  active: b.status?.state === 'active' || inDfsCheck,
+                  ...(inDfsCheck ? { dfsRemaining: apStatus?.dfs_cac_remaining_time ?? 0 } : {}),
                   connectedDevices: 0,
                   load: 0,
                 },
