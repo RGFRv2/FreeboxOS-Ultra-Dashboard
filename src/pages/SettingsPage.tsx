@@ -7,6 +7,7 @@ import {
   Shield,
   Server,
   Monitor,
+  ImageIcon,
   ChevronLeft,
   Loader2,
   AlertCircle,
@@ -31,6 +32,7 @@ import { ParentalControlModal } from '../components/modals/ParentalControlModal'
 import { PortForwardingModal } from '../components/modals/PortForwardingModal';
 import { VpnModal } from '../components/modals/VpnModal';
 import { RebootScheduleModal } from '../components/modals/RebootScheduleModal';
+import { NetworkLogoSettings } from '../components/modals/LogoEditor';
 import { repeaterLink, useDeviceModal } from '../components/modals/DeviceModal';
 import { useLanStore } from '../stores/lanStore';
 import { useAuthStore } from '../stores/authStore';
@@ -1072,6 +1074,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onBack }) => {
               )}
             </Section>
           </div>
+        )}
+
+        {!isLoading && activeTab === 'system' && (
+          <Section title="Logos des périphériques" icon={ImageIcon}>
+            <NetworkLogoSettings />
+          </Section>
         )}
 
         {!isLoading && activeTab === 'system' && repeaters.length > 0 && (

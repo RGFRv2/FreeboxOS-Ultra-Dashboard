@@ -1,11 +1,25 @@
 import React, { useEffect, useState } from 'react';
-import { brandDomains, deviceLogoUrl, hasLogoToken, saveDeviceLogo, useDeviceLogo } from '../ui/DeviceLogo';
+import { brandDomains, deviceLogoUrl, hasLogoToken, saveLocalLogo, useLocalLogo } from '../ui/DeviceLogo';
 import { DeviceTypeIcon } from '../ui/DeviceTypeIcon';
-import { isLocalLogo, normalizeDomain } from '../../utils/deviceLogo';
+import { useLanStore } from '../../stores/lanStore';
+import { isLocalLogo, isSharedLogo, logoKey, normalizeDomain } from '../../utils/deviceLogo';
 import type { Device } from '../../types';
 
-export function LogoEditor({ device, close }: { device: Device; close: () => void }) {
-  const saved = useDeviceLogo(device);
+export function LogoEditor({ device, close }: { device?: Device; close: () => void }) {
+  const local = useLocalLogo(device);
+  const key = device ? logoKey(device) : 'default';
+  const network = useLanStore(state => state.logos?.default ?? 'auto');
+  const shared = useLanStore(state => state.logos?.[key] ?? (device ? 'inherit' : 'auto'));
+  const saveLogo = useLanStore(state => state.saveLogo);
+  const [saving, setSaving] = useState(false);
+  // Older versions kept domains in localStorage. Only share them on explicit save.
+  const [legacy] = useState(() => {
+    try {
+      const previous = device && localStorage.getItem(key);
+      return isSharedLogo(previous) ? previous : null;
+    } catch { return null; }
+  });
+  const saved = local ?? shared;
   const [mode, setMode] = useState(isLocalLogo(saved) ? 'file' : normalizeDomain(saved) ? 'brand' : saved);
   const [domain, setDomain] = useState(normalizeDomain(saved));
   const [brand, setBrand] = useState(domain);
@@ -14,7 +28,8 @@ export function LogoEditor({ device, close }: { device: Device; close: () => voi
   const [loaded, setLoaded] = useState('');
   const [failed, setFailed] = useState('');
   const choice = mode === 'file' ? file : mode === 'brand' ? brand : mode;
-  const url = deviceLogoUrl(device, choice);
+  const url = deviceLogoUrl(device, choice === 'inherit' ? network : choice);
+  const domainsId = React.useId();
   const custom = mode === 'file' || mode === 'brand';
   const ready = !custom || (url && loaded === url && failed !== url && (mode !== 'brand' || brand === normalizeDomain(domain)));
 
@@ -39,14 +54,23 @@ export function LogoEditor({ device, close }: { device: Device; close: () => voi
   }
 
   return (
-    <form className="mt-4 space-y-3 text-sm" onSubmit={event => {
+    <form className="mt-4 space-y-3 text-sm" onSubmit={async event => {
       event.preventDefault();
-      if (!ready) return;
+      if (!ready || saving) return;
+      setSaving(true);
       try {
-        saveDeviceLogo(device, choice);
+        if (mode === 'file' && device) {
+          saveLocalLogo(device, choice);
+        } else {
+          await saveLogo(key, choice);
+          if ((local || legacy) && device) saveLocalLogo(device, null);
+        }
         close();
-      } catch {
-        setError('Stockage du navigateur indisponible ou plein. Essayez une image plus petite.');
+      } catch (reason) {
+        setError(reason instanceof DOMException ? 'Stockage du navigateur indisponible ou plein.'
+          : reason instanceof Error ? reason.message : 'Enregistrement impossible.');
+      } finally {
+        setSaving(false);
       }
     }}>
       <div className="flex items-center gap-3">
@@ -54,24 +78,30 @@ export function LogoEditor({ device, close }: { device: Device; close: () => voi
           {url && failed !== url
             ? <img key={url} alt="Aperçu" className="h-10 w-10 object-contain" src={url}
                 onLoad={() => setLoaded(url)} onError={() => setFailed(url)} />
-            : <DeviceTypeIcon type={device.type} isRepeater={device.isRepeater} size={30} />}
+            : <DeviceTypeIcon type={device?.type ?? 'network'} isRepeater={device?.isRepeater} size={30} />}
         </div>
         <label className="min-w-0 flex-1 text-gray-400">Logo
           <select className="mt-1 w-full rounded-lg border border-gray-700 bg-[#222] p-2 text-white"
             value={mode} onChange={event => { setMode(event.target.value); setError(''); setFailed(''); }}>
+            {device && <option value="inherit">Par défaut du réseau</option>}
             <option value="auto">Automatique</option>
             <option value="brand" disabled={!hasLogoToken}>Marque (logo.dev)</option>
-            <option value="file">Image locale</option>
+            {device && <option value="file">Image locale</option>}
             <option value="generic">Icône générique</option>
           </select>
         </label>
       </div>
+      {legacy && shared === 'inherit' && <button type="button" className="text-blue-300"
+        onClick={() => {
+          setMode(normalizeDomain(legacy) ? 'brand' : legacy);
+          setDomain(normalizeDomain(legacy));
+        }}>Reprendre mon ancien choix local ({legacy === 'generic' ? 'icône générique' : legacy})</button>}
       {!hasLogoToken && <p className="text-xs text-gray-400">Ajoutez une clé publique logo.dev pour choisir une marque.</p>}
       {mode === 'brand' && <label className="block text-gray-300">Domaine de la marque
-        <input type="text" list="logo-domains" placeholder="ex. apple.com" autoComplete="off"
+        <input type="text" list={domainsId} placeholder="ex. apple.com" autoComplete="off"
           className="mt-1 w-full rounded-lg border border-gray-700 bg-[#222] p-2 text-white"
           value={domain} onChange={event => { setDomain(event.target.value); setError(''); setFailed(''); }} />
-        <datalist id="logo-domains">{brandDomains.map(d => <option key={d} value={d} />)}</datalist>
+        <datalist id={domainsId}>{brandDomains.map(d => <option key={d} value={d} />)}</datalist>
         {domain && !normalizeDomain(domain) && <span className="text-xs text-amber-300">Indiquez un domaine sans chemin ni paramètres.</span>}
       </label>}
       {mode === 'file' && <label className="block text-xs text-gray-400">PNG, JPEG ou WebP · 256 Ko maximum
@@ -80,11 +110,38 @@ export function LogoEditor({ device, close }: { device: Device; close: () => voi
       </label>}
       {custom && url && failed === url && <p role="alert" className="text-red-300">Impossible de charger ce logo.</p>}
       {error && <p role="alert" className="text-red-300">{error}</p>}
-      <p className="text-xs text-gray-400">Ce choix est enregistré uniquement dans ce navigateur.</p>
+      <p className="text-xs text-gray-400">
+        {mode === 'file' ? 'Image conservée sur ce navigateur uniquement. Le logo partagé reste inchangé.'
+          : !device ? mode === 'brand'
+            ? 'La même marque sera utilisée pour tous les appareils sans logo personnalisé.'
+            : 'Ce réglage s’applique à tous les appareils sans logo personnalisé, dans tous les navigateurs.'
+          : mode === 'inherit' ? 'Supprime le choix partagé de cet appareil et rétablit le réglage du réseau.'
+          : 'Ce choix s’applique à cet appareil dans tous les navigateurs du tableau de bord.'}
+      </p>
+      {local && device && <button type="button" className="text-blue-300" disabled={saving}
+        onClick={() => {
+          try { saveLocalLogo(device, null); close(); }
+          catch { setError('Impossible de retirer l’image locale.'); }
+        }}>Retirer l’image locale et afficher le logo partagé</button>}
       <div className="flex justify-end gap-4">
         <button type="button" onClick={close}>Annuler</button>
-        <button type="submit" disabled={!ready} className="rounded-lg bg-blue-600 px-3 py-2 text-white disabled:opacity-40">Enregistrer</button>
+        <button type="submit" disabled={!ready || saving} className="rounded-lg bg-blue-600 px-3 py-2 text-white disabled:opacity-40">Enregistrer</button>
       </div>
     </form>
   );
+}
+
+export function NetworkLogoSettings() {
+  const [editing, setEditing] = useState(false);
+  const choice = useLanStore(state => state.logos?.default ?? 'auto');
+  const loaded = useLanStore(state => state.logos !== null);
+  const label = choice === 'auto' ? 'Automatique' : choice === 'generic' ? 'Icône générique' : choice;
+  return <div className="pb-4 pt-3 text-sm">
+    <div className="flex items-center justify-between gap-3">
+      <span className="break-all">Par défaut pour tout le réseau · {loaded ? label : 'Chargement…'}</span>
+      {!editing && <button disabled={!loaded} className="rounded-lg bg-blue-500/15 px-3 py-2 text-blue-300"
+        onClick={() => setEditing(true)}>Modifier</button>}
+    </div>
+    {editing && <div className="max-w-md"><LogoEditor close={() => setEditing(false)} /></div>}
+  </div>;
 }

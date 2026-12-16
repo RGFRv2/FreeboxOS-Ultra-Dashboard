@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { logoUrl as buildLogoUrl, publicLogoToken } from '../../utils/logoDev';
-import { logoKey, normalizeDomain, isLocalLogo } from '../../utils/deviceLogo';
+import { useLanStore } from '../../stores/lanStore';
+import { logoKey, normalizeDomain, isLocalLogo, resolveLogo } from '../../utils/deviceLogo';
 import { DeviceTypeIcon } from './DeviceTypeIcon';
 import type { Device } from '../../types';
 
@@ -101,30 +102,33 @@ function subscribe(listener: () => void) {
   };
 }
 
-export function useDeviceLogo(device: Device) {
-  const key = logoKey(device);
+export function useLocalLogo(device?: Device) {
+  const key = device && logoKey(device);
   return useSyncExternalStore(subscribe, () => {
-    try { return localStorage.getItem(key) || 'auto'; }
-    catch { return 'auto'; }
+    try {
+      const value = key && localStorage.getItem(key);
+      return value && isLocalLogo(value) ? value : null;
+    } catch { return null; }
   });
 }
 
-export function saveDeviceLogo(device: Device, choice: string) {
-  if (choice === 'auto') localStorage.removeItem(logoKey(device));
-  else localStorage.setItem(logoKey(device), choice);
+export function saveLocalLogo(device: Device, image: string | null) {
+  if (image && isLocalLogo(image)) localStorage.setItem(logoKey(device), image);
+  else localStorage.removeItem(logoKey(device));
   window.dispatchEvent(new Event('device-logo-change'));
 }
 
-export function deviceLogoUrl(device: Device, choice: string) {
+export function deviceLogoUrl(device: Device | undefined, choice: string) {
   if (isLocalLogo(choice)) return choice;
   const domain = choice === 'auto'
-    ? device.isRepeater ? null : getLogoDomain(device.name, device.vendor, device.type)
+    ? !device || device.isRepeater ? null : getLogoDomain(device.name, device.vendor, device.type)
     : normalizeDomain(choice);
   return domain ? logoUrl(domain, LIGHT_THEME_DOMAINS.has(domain)) : '';
 }
 
 export function DeviceLogo({ device, size = 28 }: { device: Device; size?: number }) {
-  const choice = useDeviceLogo(device);
+  const local = useLocalLogo(device);
+  const choice = useLanStore(state => resolveLogo(state.logos ?? {}, logoKey(device), local));
   const url = deviceLogoUrl(device, choice);
   const [failedUrl, setFailedUrl] = useState('');
   useEffect(() => { setFailedUrl(''); }, [url]);

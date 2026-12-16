@@ -15,3 +15,15 @@ export function normalizeDomain(value: string) {
 export function isLocalLogo(value: string) {
   return /^data:image\/(png|jpeg|webp);base64,/.test(value);
 }
+
+export type LogoPreferences = Record<string, string>;
+
+export function isSharedLogo(value: unknown): value is string {
+  return typeof value === 'string' && (value === 'generic' || value === 'auto' ||
+    (value.length > 0 && value === normalizeDomain(value)));
+}
+
+export function resolveLogo(preferences: LogoPreferences, key: string, local?: string | null) {
+  if (local && isLocalLogo(local)) return local;
+  return preferences[key] ?? preferences.default ?? 'auto';
+}

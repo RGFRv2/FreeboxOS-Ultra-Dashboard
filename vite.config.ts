@@ -20,7 +20,7 @@ export default defineConfig(({ mode }) => ({
     // SECURITY: never serve local secrets/state files from the project root
     fs: {
       deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '.freebox_token', 'freebox_token.json',
-        'dashboard_password', '.reboot_schedule.json', '.outage_*', 'data/**']
+        'dashboard_password', '.reboot_schedule.json', '.outage_*', '.device-logos.json*', 'data/**']
     },
     proxy: {
       '/api': {

@@ -1,3 +1,7 @@
+import { dirname } from 'node:path';
+import { config } from '../config.js';
+import { LogoStore } from '../services/logoPreferences.js';
+import { isSharedLogo, logoKey } from '../../src/utils/deviceLogo.js';
 import { Router } from 'express';
 import { freeboxApi } from '../services/freeboxApi.js';
 import { asyncHandler, createError } from '../middleware/errorHandler.js';
@@ -23,6 +27,22 @@ import {
 import { AuxBackoff } from '../services/auxBackoff.js';
 
 const router = Router();
+const logos = new LogoStore(dirname(config.freebox.tokenFile));
+let deviceKeys = new Set<string>();
+
+router.put('/logos', asyncHandler(async (req, res) => {
+  if (!freeboxApi.isLoggedIn()) throw createError('Connexion requise', 401, 'AUTH_REQUIRED');
+  const { key, choice } = req.body ?? {};
+  if ((key !== 'default' && !deviceKeys.has(key)) ||
+      !(isSharedLogo(choice) || (choice === 'inherit' && key !== 'default'))) {
+    throw createError('Appareil ou logo invalide', 400, 'INVALID_LOGO');
+  }
+  try {
+    res.json({ success: true, result: logos.save(key, choice) });
+  } catch {
+    throw createError('Impossible de sauvegarder les logos sur le serveur.', 500, 'LOGO_SAVE_FAILED');
+  }
+}));
 
 const WIFI_APS_CACHE_MS = 60 * 1000;
 const GATEWAY_INFO_CACHE_MS = 5 * 60 * 1000;
@@ -385,8 +405,10 @@ router.get('/devices', asyncHandler(async (_req, res) => {
     switchPortStatsById
   });
 
+  deviceKeys = new Set(hostsWithRates.map(host => logoKey({ id: host.id, mac: host.l2ident?.id })));
   res.json({
     success: true,
+    logos: logos.preferences,
     result: hostsWithRates
   });
 }));
