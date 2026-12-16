@@ -1,3 +1,6 @@
+// Project home of this fork (issues, releases, source)
+export const PROJECT_REPO_URL = 'https://github.com/RGFRv2/FreeboxOS-Ultra-Dashboard';
+
 // Color palette (from Figma)
 export const COLORS = {
   // Backgrounds

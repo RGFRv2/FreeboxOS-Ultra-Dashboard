@@ -1,8 +1,14 @@
+import { readFileSync } from 'fs';
 import path from 'path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
+const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
+
 export default defineConfig({
+  define: {
+    __APP_VERSION__: JSON.stringify(pkg.version)
+  },
   server: {
     port: parseInt(process.env.VITE_PORT || '3000', 10),
     // SECURITY: dev server (and its /api proxy) stays on localhost unless VITE_HOST is set

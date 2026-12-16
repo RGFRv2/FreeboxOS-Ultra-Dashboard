@@ -9,9 +9,11 @@ import {
   Power,
   LogOut,
   Home,
-  Network
+  Network,
+  Github
 } from 'lucide-react';
 import { useCapabilitiesStore } from '../../stores/capabilitiesStore';
+import { PROJECT_REPO_URL } from '../../utils/constants';
 
 export type PageType = 'dashboard' | 'network' | 'tv' | 'phone' | 'files' | 'vms' | 'analytics' | 'settings';
 
@@ -87,6 +89,16 @@ export const Footer: React.FC<FooterProps> = ({
 
         {/* Actions */}
         <div className="flex items-center gap-2 pl-4">
+          <a
+            href={PROJECT_REPO_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={`Projet sur GitHub (version ${__APP_VERSION__})`}
+            className="flex items-center gap-2 px-3 py-2 bg-[#1a1a1a] hover:bg-gray-800 text-gray-400 hover:text-gray-200 rounded-lg border border-gray-700 transition-colors"
+          >
+            <Github size={18} />
+            <span className="hidden lg:inline text-xs font-mono">v{__APP_VERSION__}</span>
+          </a>
           <button
             onClick={onReboot}
             className="flex items-center gap-2 px-4 py-2 bg-[#1a1a1a] hover:bg-red-900/20 text-gray-300 hover:text-red-400 rounded-lg border border-gray-700 transition-colors"
