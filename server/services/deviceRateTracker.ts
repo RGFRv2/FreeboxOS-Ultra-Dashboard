@@ -315,7 +315,13 @@ export class DeviceRateTracker {
         };
       }
 
-      const lanStats: RateStats | undefined = host.access_point
+      // Ethernet hosts plugged into the box report the counters of their box
+      // port: every host behind a switch or mesh router on that port gets the
+      // same numbers (seen on a Freebox Pop: 21 hosts with identical deltas).
+      // Only the switch-port match above can attribute those to a single host.
+      const sharedPortCounters =
+        host.access_point?.connectivity_type === 'ethernet' && host.access_point?.type === 'gateway';
+      const lanStats: RateStats | undefined = host.access_point && !sharedPortCounters
         ? {
             txRate: toNonNegFinite(host.access_point.tx_rate),
             rxRate: toNonNegFinite(host.access_point.rx_rate),
