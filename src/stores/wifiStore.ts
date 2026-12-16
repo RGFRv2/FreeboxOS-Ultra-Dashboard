@@ -297,6 +297,17 @@ export const useWifiStore = create<WifiState>((set, get) => ({
 
   toggleBss: async (bssId: string, enabled: boolean) => {
     try {
+      // The per-network switch only changes the BSS: with Wi-Fi switched off
+      // globally (wifi/config.enabled = false) the radios stay stopped and the
+      // box still answers OK. Switch Wi-Fi on first, as Freebox OS does.
+      if (enabled && get().config?.enabled === false) {
+        const globalResponse = await api.put<WifiConfig>(API_ROUTES.WIFI_CONFIG, { enabled: true });
+        if (!globalResponse.success) {
+          set({ error: globalResponse.error?.message || 'Failed to enable WiFi' });
+          return;
+        }
+        if (globalResponse.result) set({ config: globalResponse.result });
+      }
       const response = await api.put(`/api/wifi/bss/${bssId}`, { enabled });
       if (response.success) {
         // Update local state optimistically
