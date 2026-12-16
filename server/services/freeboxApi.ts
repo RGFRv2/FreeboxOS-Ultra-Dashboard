@@ -34,7 +34,7 @@ interface VersionInfo {
     uid?: string;
 }
 
-class FreeboxApiService {
+export class FreeboxApiService {
     private baseUrl: string;
     private appToken: string | null = null;
     private sessionToken: string | null = null;
@@ -99,6 +99,12 @@ class FreeboxApiService {
             try {
                 const data = JSON.parse(fs.readFileSync(tokenPath, 'utf-8')) as TokenData;
                 this.appToken = data.appToken;
+                // SECURITY: tokens written by older versions may be world-readable
+                try {
+                    if ((fs.statSync(tokenPath).mode & 0o077) !== 0) fs.chmodSync(tokenPath, 0o600);
+                } catch {
+                    console.warn('[FreeboxAPI] Could not restrict token file permissions to 0600');
+                }
                 console.log('[FreeboxAPI] Loaded app_token from file');
             } catch {
                 console.log('[FreeboxAPI] Failed to load token file');

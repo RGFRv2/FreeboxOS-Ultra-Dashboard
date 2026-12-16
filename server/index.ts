@@ -6,7 +6,8 @@ import http from 'http';
 import { fileURLToPath } from 'url';
 import { config } from './config.js';
 import { errorHandler } from './middleware/errorHandler.js';
-import { requireDashboardAuth, dashboardAuthRouter } from './middleware/dashboardAuth.js';
+import { FreeboxApiService } from './services/freeboxApi.js';
+import { requireDashboardAuth, dashboardAuthRouter, setProxyTrust } from './middleware/dashboardAuth.js';
 import { connectionWebSocket } from './services/connectionWebSocket.js';
 import { freeboxNativeWebSocket } from './services/freeboxNativeWebSocket.js';
 
@@ -44,6 +45,7 @@ if (trustProxy) {
     trustProxy === 'true' ? true : /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy
   );
 }
+setProxyTrust(app.get('trust proxy fn'));
 app.disable('x-powered-by');
 
 // SECURITY: the frontend is served from the same origin in production, so no
@@ -56,13 +58,18 @@ if (process.env.NODE_ENV !== 'production') {
   }));
 }
 
-// Freebox origins allowed for images (TV channel logos are served by the box)
-const freeboxImgSources = Array.from(new Set([
-  'https://mafreebox.freebox.fr',
-  new URL(config.freebox.url).origin,
-  `https://${config.freebox.localIp}`,
-  `http://${config.freebox.localIp}`
-])).join(' ');
+// Freebox origins allowed for images (TV channel logos are served by the box).
+// Same list as the base URLs accepted by setBaseUrl, FREEBOX_ALLOWED_URLS included.
+const freeboxImgSources = Array.from(new Set(
+  Array.from(FreeboxApiService.allowedBaseUrls()).flatMap((u) => {
+    try {
+      return [new URL(u).origin];
+    } catch {
+      console.warn('[Config] Ignoring invalid Freebox URL in the allowlist');
+      return [];
+    }
+  })
+)).join(' ');
 
 // Security headers
 app.use((_req, res, next) => {
@@ -115,8 +122,9 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
-// Body parsing: only torrent uploads (base64, max 5 MB file) need a large limit
-app.use('/api/downloads', express.json({ limit: '10mb' }));
+// Body parsing: torrent uploads (base64, max 5 MB file) and bulk file operations
+// (copy/move/delete of large selections) need a large limit
+app.use(['/api/downloads', '/api/fs'], express.json({ limit: '10mb' }));
 app.use(express.json({ limit: '1mb' }));
 
 app.use('/api/dashboard-auth', dashboardAuthRouter);

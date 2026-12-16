@@ -151,11 +151,27 @@ function setSessionCookie(req: Request, res: Response, value: string, maxAgeMs: 
  * Returns true when the request either has no Origin header (same-origin
  * navigation, curl, healthcheck) or its Origin host matches the Host header.
  */
+// Express' compiled "trust proxy" function, shared with the WebSocket upgrade
+// path (which bypasses Express) so both apply the same TRUST_PROXY scope.
+type ProxyTrustFn = (addr: string, i: number) => boolean;
+let proxyTrust: ProxyTrustFn | null = null;
+export function setProxyTrust(fn: ProxyTrustFn | null) {
+  proxyTrust = fn;
+}
+
+function fromTrustedProxy(req: IncomingMessage): boolean {
+  const addr = req.socket?.remoteAddress;
+  return !!(proxyTrust && addr && proxyTrust(addr, 0));
+}
+
 export function isSameOrigin(req: IncomingMessage): boolean {
   const origin = req.headers.origin;
   if (!origin) return true;
-  // X-Forwarded-Host is only meaningful (and only trusted) behind a reverse proxy
-  const host = (process.env.TRUST_PROXY && req.headers['x-forwarded-host']) || req.headers.host;
+  // X-Forwarded-Host is only honoured when the direct peer is a trusted proxy
+  // (same rule as Express applies to X-Forwarded-For/Proto). Only host:port is
+  // compared: the scheme is not reliable behind a TLS-terminating proxy.
+  const forwarded = fromTrustedProxy(req) ? req.headers['x-forwarded-host'] : undefined;
+  const host = (typeof forwarded === 'string' && forwarded) || req.headers.host;
   if (!host) return false;
   try {
     return new URL(origin).host === String(host).split(',')[0].trim();

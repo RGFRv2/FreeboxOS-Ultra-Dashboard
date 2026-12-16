@@ -67,7 +67,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({ isOpen }) => {
 
   const handleConnect = async () => {
     const url = useLocalIp ? `http://${localIp}` : urlInput;
-    await setFreeboxUrl(url);
+    if (!(await setFreeboxUrl(url))) return;
 
     if (isRegistered) {
       await login();

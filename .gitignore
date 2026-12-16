@@ -26,6 +26,9 @@ dist-ssr
 
 # Freebox token (sensitive)
 .freebox_token
+freebox_token.json
+# Generated dashboard password (sensitive)
+dashboard_password
 
 # Environment variables
 .env

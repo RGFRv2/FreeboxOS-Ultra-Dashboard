@@ -22,7 +22,7 @@ interface AuthState {
   checkRegistrationStatus: () => Promise<void>;
   login: () => Promise<void>;
   logout: () => Promise<void>;
-  setFreeboxUrl: (url: string) => Promise<void>;
+  setFreeboxUrl: (url: string) => Promise<boolean>;
   clearError: () => void;
   refreshPermissions: () => Promise<void>;
   updatePermissionFromError: (missingRight: string) => void;
@@ -191,9 +191,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         set({ freeboxUrl: url });
         // Save to localStorage for next session
         saveFreeboxUrl(url);
+        return true;
       }
+      // The server refused the URL (not in the allowlist): stop here, so that
+      // login/register do not silently run against the previous Freebox
+      set({ error: response.error?.message || 'URL Freebox refusée par le serveur' });
+      return false;
     } catch {
       set({ error: 'Failed to set Freebox URL' });
+      return false;
     }
   },
 

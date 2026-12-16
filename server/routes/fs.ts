@@ -4,11 +4,18 @@ import { asyncHandler } from '../middleware/errorHandler.js';
 
 const router = Router();
 
+// SECURITY: Freebox file paths are base64. Anything else ("?", "#", "/../")
+// would be concatenated into the Freebox endpoint as-is.
+const isBase64Path = (p: string): boolean => /^[A-Za-z0-9+/]+={0,2}$/.test(p);
+
 // GET /api/fs/list - List files in directory
 router.get('/list', asyncHandler(async (req, res) => {
   // If no path provided, list root directory
   // If path provided, it's already base64 encoded from Freebox API
   const path = req.query.path ? decodeURIComponent(req.query.path as string) : '/';
+  if (path !== '/' && !isBase64Path(path)) {
+    return res.status(400).json({ success: false, error: { code: 'INVALID_PATH', message: 'Invalid path' } });
+  }
   const result = await freeboxApi.listFiles(path);
 
   // API v15+ returns an object with pagination instead of an array
@@ -31,6 +38,9 @@ router.get('/info', asyncHandler(async (req, res) => {
     return res.status(400).json({ success: false, error: { message: 'Path required' } });
   }
   const path = decodeURIComponent(encodedPath);
+  if (!isBase64Path(path)) {
+    return res.status(400).json({ success: false, error: { code: 'INVALID_PATH', message: 'Invalid path' } });
+  }
   const result = await freeboxApi.getFileInfo(path);
   res.json(result);
 }));
