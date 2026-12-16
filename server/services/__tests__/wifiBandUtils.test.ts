@@ -274,6 +274,22 @@ describe('countWifiDevicesByBand', () => {
     assert.deepEqual(result.devicesByBand, { '2g4': 0, '5g': 1, '6g': 1 });
     assert.equal(result.wifiDeviceCount, 1);
   });
+
+  it('does not remove an MLO association on a band whose BSS data is missing', () => {
+    // MLO phone in the 5 and 6 GHz station lists, a second client only in the 6 GHz BSS count, no 5 GHz BSS
+    const hosts: RawLanHost[] = [
+      makeHost({ id: 'mlo-phone', mac: 'AA:AA:AA:AA:00:07', access_point: { connectivity_type: 'wifi', wifi_information: { band: '6g' } } }),
+    ];
+    const bssList: WifiBssLike[] = [
+      { id: '00:00:00:00:00:12', phy_id: 2, config: { enabled: true }, status: { band: '6G', sta_count: 2, is_main_bss: true } },
+    ];
+    const wifiStations: WifiStationWithBandLike[] = [
+      { mac: 'AA:AA:AA:AA:00:07', apBand: '5g' },
+      { mac: 'AA:AA:AA:AA:00:07', apBand: '6g' },
+    ];
+    const result = countWifiDevicesByBand(hosts, { wifiStations, bssList, supports6ghz: true });
+    assert.equal(result.wifiDeviceCount, 2);
+  });
 });
 
 describe('Repeater uplink', () => {

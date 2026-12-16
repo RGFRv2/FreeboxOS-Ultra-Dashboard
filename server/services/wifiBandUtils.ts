@@ -383,12 +383,6 @@ export function countWifiDevicesByBand(
     bssStaCounts[bandKey] += staCount;
   }
 
-  const devicesByBand: Record<WifiBandKey, number> = {
-    '2g4': Math.max(lanCounts['2g4'], bssStaCounts['2g4']),
-    '5g': Math.max(lanCounts['5g'], bssStaCounts['5g']),
-    '6g': sources.supports6ghz ? Math.max(lanCounts['6g'], bssStaCounts['6g']) : 0,
-  };
-
   // BSS counters count radio associations: an MLO client associated on several
   // bands appears once per band. Remove those extra associations from the total.
   const stationBandsByMac = new Map<string, Set<WifiBandKey>>();
@@ -400,8 +394,20 @@ export function countWifiDevicesByBand(
     bands.add(bandKey);
     stationBandsByMac.set(mac, bands);
   }
+
+  const devicesByBand: Record<WifiBandKey, number> = {
+    '2g4': Math.max(lanCounts['2g4'], bssStaCounts['2g4']),
+    '5g': Math.max(lanCounts['5g'], bssStaCounts['5g']),
+    '6g': sources.supports6ghz ? Math.max(lanCounts['6g'], bssStaCounts['6g']) : 0,
+  };
+
+  // Only remove associations on bands that are actually counted: when one
+  // band's BSS data is missing, its association was never added to the sum.
   let multiBandExtra = 0;
-  for (const bands of stationBandsByMac.values()) multiBandExtra += bands.size - 1;
+  for (const bands of stationBandsByMac.values()) {
+    const counted = [...bands].filter((band) => devicesByBand[band] > 0).length;
+    multiBandExtra += Math.max(0, counted - 1);
+  }
 
   const sumBands =
     devicesByBand['2g4'] + devicesByBand['5g'] + devicesByBand['6g'] - multiBandExtra;
