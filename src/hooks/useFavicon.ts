@@ -1,5 +1,12 @@
 import { useEffect, useState } from 'react';
 
+function decodeDataUrl(url: string): string {
+  const comma = url.indexOf(',');
+  const meta = url.slice(0, comma);
+  const data = url.slice(comma + 1);
+  return meta.endsWith(';base64') ? atob(data) : decodeURIComponent(data);
+}
+
 /**
  * Hook to dynamically update the favicon based on system color scheme
  * @param iconUrl - The URL of the icon to use as favicon (can be an imported SVG)
@@ -50,8 +57,11 @@ export const useFavicon = (iconUrl: string, autoInvert: boolean = true) => {
       if (shouldInvert) {
         // Fetch the SVG, invert colors, and create a data URL
         try {
-          const response = await fetch(iconUrl);
-          let svgText = await response.text();
+          // Vite inlines small SVGs as data: URLs, which the CSP (connect-src 'self')
+          // does not allow fetch() to load: decode those directly.
+          let svgText = iconUrl.startsWith('data:')
+            ? decodeDataUrl(iconUrl)
+            : await (await fetch(iconUrl)).text();
 
           // Replace white/light colors with dark colors for favicon visibility
           svgText = svgText.replace(/#FDFDFD/gi, '#1a1a1a');
