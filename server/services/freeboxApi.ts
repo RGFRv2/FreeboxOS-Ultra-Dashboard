@@ -169,7 +169,8 @@ export class FreeboxApiService {
         method: string,
         endpoint: string,
         body?: unknown,
-        authenticated = true
+        authenticated = true,
+        silent = false
     ): Promise<FreeboxApiResponse<T>> {
         const url = this.buildUrl(endpoint);
         const headers: Record<string, string> = {
@@ -197,7 +198,9 @@ export class FreeboxApiService {
             const contentType = response.headers.get('content-type');
             if (!contentType || !contentType.includes('application/json')) {
                 const text = await response.text();
-                console.error(`[FreeboxAPI] Non-JSON response: ${method} ${url}`, text.substring(0, 200));
+                if (!silent) {
+                    console.error(`[FreeboxAPI] Non-JSON response: ${method} ${url}`, text.substring(0, 200));
+                }
                 return {
                     success: false,
                     error_code: 'invalid_response',
@@ -208,7 +211,9 @@ export class FreeboxApiService {
             const data = await response.json() as FreeboxApiResponse<T>;
             return data;
         } catch (error) {
-            console.error(`[FreeboxAPI] Request failed: ${method} ${url}`, error);
+            if (!silent) {
+                console.error(`[FreeboxAPI] Request failed: ${method} ${url}`, error);
+            }
             // Return error response instead of throwing
             return {
                 success: false,
@@ -595,6 +600,18 @@ export class FreeboxApiService {
 
     async wakeOnLan(interfaceName: string, mac: string, password?: string): Promise<FreeboxApiResponse> {
         return this.request('POST', `${API_ENDPOINTS.LAN_WOL}${interfaceName}/`, {mac, password});
+    }
+
+    async getRepeaters(): Promise<FreeboxApiResponse> {
+        return this.request('GET', API_ENDPOINTS.REPEATER, undefined, true, true);
+    }
+
+    async rebootRepeater(id: number): Promise<FreeboxApiResponse> {
+        return this.request('POST', `${API_ENDPOINTS.REPEATER}${id}/reboot`, {});
+    }
+
+    async getRepeaterHosts(repeaterId: number): Promise<FreeboxApiResponse> {
+        return this.request('GET', `${API_ENDPOINTS.REPEATER}${repeaterId}/host`, undefined, true, true);
     }
 
     // ==================== DHCP ====================
@@ -1133,6 +1150,10 @@ export class FreeboxApiService {
 
     async getSwitchPorts(): Promise<FreeboxApiResponse> {
         return this.request('GET', API_ENDPOINTS.SWITCH_PORT);
+    }
+
+    async getSwitchPortStats(portId: number): Promise<FreeboxApiResponse> {
+        return this.request('GET', `${API_ENDPOINTS.SWITCH_PORT}${portId}/stats`);
     }
 
     // ==================== LCD ====================

@@ -8,17 +8,53 @@ export interface NetworkStat {
   upload: number;
 }
 
+export type DeviceType =
+  | 'phone'
+  | 'tablet'
+  | 'laptop'
+  | 'desktop'
+  | 'tv'
+  | 'console'
+  | 'speaker'
+  | 'camera'
+  | 'shutter'
+  | 'printer'
+  | 'vacuum'
+  | 'energy'
+  | 'light'
+  | 'plug'
+  | 'thermostat'
+  | 'nas'
+  | 'network'
+  | 'repeater'
+  | 'car'
+  | 'iot'
+  | 'other';
+
 export interface Device {
   id: string;
   name: string;
-  type: 'phone' | 'laptop' | 'desktop' | 'iot' | 'tv' | 'tablet' | 'car' | 'repeater' | 'other';
-  connection: 'ethernet' | 'wifi';
+  type: DeviceType;
+  connection: 'ethernet' | 'wifi' | 'unknown';
   speedDown: number;
   speedUp: number;
+  rateDown?: number;  // exact bytes/s (client download)
+  rateUp?: number;    // exact bytes/s (client upload)
   active: boolean;
   mac?: string;
   ip?: string;
   vendor?: string;
+  isRepeater?: boolean;
+  repeaterId?: number;
+  parentId?: string;
+  accessPoint?: {
+    type?: 'gateway' | 'repeater';
+    mac?: string;
+    uid?: string;
+    band?: string;
+    signal?: number;
+    ssid?: string;
+  };
 }
 
 export interface WifiNetwork {
