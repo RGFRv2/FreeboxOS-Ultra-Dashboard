@@ -89,16 +89,36 @@ app.use((_req, res, next) => {
   next();
 });
 
-app.use(express.json({ limit: '10mb' }));
-
 // Request logging
 app.use((req, _res, next) => {
   console.log(`[${new Date().toISOString()}] ${req.method} ${req.path}`);
   next();
 });
 
-// SECURITY: every /api route requires a dashboard session (except health + login)
+// SECURITY: every /api route requires a dashboard session (except health + login).
+// It runs BEFORE body parsing, so unauthenticated clients cannot make the server
+// parse (or decompress) large JSON bodies.
 app.use('/api', requireDashboardAuth);
+
+// SECURITY: Express decodes route params, and several routes concatenate them
+// into Freebox endpoints. An encoded "?" or "#" in the path ("/share/x%3Fa=b")
+// would become a query string or fragment on the Freebox request. No legitimate
+// route needs them (encoded "/" is still allowed: base64 file paths use it).
+app.use('/api', (req, res, next) => {
+  const rawPath = req.originalUrl.split('?')[0];
+  if (/%(3f|23)/i.test(rawPath)) {
+    return res.status(400).json({
+      success: false,
+      error: { code: 'INVALID_PARAM', message: 'Invalid parameter in request path' }
+    });
+  }
+  next();
+});
+
+// Body parsing: only torrent uploads (base64, max 5 MB file) need a large limit
+app.use('/api/downloads', express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '1mb' }));
+
 app.use('/api/dashboard-auth', dashboardAuthRouter);
 
 // API Routes

@@ -116,7 +116,9 @@ class FreeboxApiService {
         if (!fs.existsSync(tokenDir)) {
             fs.mkdirSync(tokenDir, {recursive: true});
         }
-        fs.writeFileSync(tokenPath, JSON.stringify({appToken}, null, 2), 'utf-8');
+        // SECURITY: the app token grants the admin rights given to the app: owner-only
+        fs.writeFileSync(tokenPath, JSON.stringify({appToken}, null, 2), { encoding: 'utf-8', mode: 0o600 });
+        try { fs.chmodSync(tokenPath, 0o600); } catch { /* best effort for files created by older versions */ }
         this.appToken = appToken;
         console.log(`[FreeboxAPI] Saved app_token to ${tokenPath}`);
     }
@@ -142,7 +144,7 @@ class FreeboxApiService {
         // SECURITY: route params (ids, share tokens, paths) are concatenated into
         // endpoints. Express decodes %2F in req.params, and fetch() normalises
         // "../", so "DELETE /api/fs/share/..%2Fvm%2F1" used to hit /vm/1.
-        // Reject any dot-segment or fragment in the path part of the endpoint.
+        // Reject any dot-segment, fragment or encoded query (%3F) in the path part of the endpoint.
         const pathPart = endpoint.split('?')[0];
         let decoded = pathPart;
         try {
@@ -150,7 +152,7 @@ class FreeboxApiService {
         } catch {
             throw Object.assign(new Error('Invalid endpoint'), { statusCode: 400, code: 'INVALID_PARAM' });
         }
-        if (/(^|[\/\\])\.{1,2}([\/\\]|$)/.test(decoded) || decoded.includes('#') || decoded.includes('\\')) {
+        if (/(^|[\/\\])\.{1,2}([\/\\]|$)/.test(decoded) || decoded.includes('#') || decoded.includes('?') || decoded.includes('\\')) {
             throw Object.assign(new Error('Invalid parameter in request path'), { statusCode: 400, code: 'INVALID_PARAM' });
         }
         return `${this.baseUrl}/api/${apiVersion}${endpoint}`;
