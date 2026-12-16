@@ -1,5 +1,5 @@
 import { wifiSignal } from '../utils/wifiSignal';
-import { repeaterLink, useRepeaterModal } from '../components/modals/RepeaterModal';
+import { repeaterLink, useDeviceModal } from '../components/modals/DeviceModal';
 import React, { useEffect, useRef, useMemo, useState, useCallback } from 'react';
 import {
   ChevronLeft,
@@ -13,12 +13,11 @@ import {
   ZoomOut,
   Maximize
 } from 'lucide-react';
-import { logoUrl as buildLogoUrl, publicLogoToken } from '../utils/logoDev';
+import { DeviceLogo, logoUrl } from '../components/ui/DeviceLogo';
 import { useLanStore } from '../stores/lanStore';
 import { useConnectionStore } from '../stores/connectionStore';
 import { useCapabilitiesStore } from '../stores/capabilitiesStore';
 import { usePolling } from '../hooks/usePolling';
-import { DeviceTypeIcon } from '../components/ui/DeviceTypeIcon';
 import { formatSpeed } from '../utils/constants';
 import {
   computeNetworkLayout,
@@ -41,92 +40,6 @@ const MAX_ZOOM = 3;
 const ZOOM_STEP = 0.15;
 const ZOOM_WHEEL_FACTOR = 0.001;
 
-// ──── logo.dev integration ────
-const token = publicLogoToken(
-  document.querySelector<HTMLMetaElement>('meta[name="logo-dev-token"]')?.content
-    ?? import.meta.env.VITE_LOGO_DEV_TOKEN
-);
-const logoUrl = (domain: string, light = false) => buildLogoUrl(token, domain, light);
-
-// Domains that look better with theme=light (dark logos on dark bg)
-const LIGHT_THEME_DOMAINS = new Set(['apple.com', 'samsung.com']);
-
-// Map device name / vendor / type to a logo.dev domain
-function getLogoDomain(name: string, vendor?: string, type?: string): string | null {
-  const lower = `${name} ${vendor || ''}`.toLowerCase();
-
-  // ── Vendor / brand keywords → domain ──
-  const BRAND_MAP: [RegExp, string][] = [
-    [/apple|iphone|ipad|macbook|mac-?mini|mac-?pro|mac-?studio|imac|airpods|homepod|apple\s?tv/, 'apple.com'],
-    [/samsung|galaxy/,       'samsung.com'],
-    [/google|pixel|nest|chromecast/, 'google.com'],
-    [/huawei/,               'huawei.com'],
-    [/honor/,                'honor.com'],
-    [/xiaomi|redmi|poco/,    'xiaomi.com'],
-    [/oneplus/,              'oneplus.com'],
-    [/sony|playstation|ps[45]/, 'sony.com'],
-    [/microsoft|xbox|surface/, 'microsoft.com'],
-    [/nintendo|switch/,      'nintendo.com'],
-    [/raspberry|pi[0-9]/,    'raspberrypi.com'],
-    [/docker/,               'docker.com'],
-    [/proxmox/,              'proxmox.com'],
-    [/synology/,             'synology.com'],
-    [/qnap/,                 'qnap.com'],
-    [/ubiquiti|unifi|usw|uap/, 'ui.com'],
-    [/tp-?link|archer|deco/, 'tp-link.com'],
-    [/netgear/,              'netgear.com'],
-    [/asus/,                 'asus.com'],
-    [/dell/,                 'dell.com'],
-    [/hp\b|hewlett/,         'hp.com'],
-    [/lenovo|thinkpad/,      'lenovo.com'],
-    [/fujitsu/,              'fujitsu.com'],
-    [/epson/,                'epson.com'],
-    [/brother/,              'brother.com'],
-    [/canon/,                'canon.com'],
-    [/roborock/,             'roborock.com'],
-    [/irobot|roomba/,        'irobot.com'],
-    [/dreame/,               'dreametech.com'],
-    [/aqara/,                'aqara.com'],
-    [/reolink/,              'reolink.com'],
-    [/hikvision/,            'hikvision.com'],
-    [/ezviz/,                'ezviz.com'],
-    [/eufy/,                 'eufy.com'],
-    [/\bring\b/,             'ring.com'],
-    [/arlo/,                 'arlo.com'],
-    [/somfy/,                'somfy.com'],
-    [/shelly/,               'shelly.com'],
-    [/netatmo/,              'netatmo.com'],
-    [/tuya/,                 'tuya.com'],
-    [/\btado\b/,             'tado.com'],
-    [/legrand/,              'legrand.com'],
-    [/enedis|linky/,         'enedis.fr'],
-    [/nvidia|shield/,        'nvidia.com'],
-    [/amazon|alexa|echo|kindle|fire\s?tv/, 'amazon.com'],
-    [/sonos/,                'sonos.com'],
-    [/philips|hue/,          'philips.com'],
-    [/lg\b/,                 'lg.com'],
-    [/bose/,                 'bose.com'],
-    [/roku/,                 'roku.com'],
-    [/tesla/,                'tesla.com'],
-    [/immich/,               'immich.app'],
-    [/tailscale/,            'tailscale.com'],
-    [/plex/,                 'plex.tv'],
-    [/jellyfin/,             'jellyfin.org'],
-    [/home-?assistant|hass/, 'home-assistant.io'],
-    [/freebox|free\.fr/,     'free.fr'],
-  ];
-
-  for (const [re, domain] of BRAND_MAP) {
-    if (re.test(lower)) return domain;
-  }
-
-  // Fallback by device type
-  if (type === 'tv') return 'samsung.com';
-  if (type === 'car') return 'tesla.com';
-
-  return null;
-}
-
 function formatBandBadge(band?: string): string | null {
   if (!band) return null;
   const lower = band.toLowerCase();
@@ -135,40 +48,6 @@ function formatBandBadge(band?: string): string | null {
   if (lower.includes('2d4') || lower.includes('2g4') || lower.includes('2.4')) return '2.4G';
   return band.toUpperCase();
 }
-
-// ──── Logo image with Lucide fallback ────
-const LogoImage: React.FC<{
-  domain: string | null;
-  fallbackType: Device['type'];
-  isRepeater?: boolean;
-  active?: boolean;
-  alt: string;
-  size?: string;
-}> = ({ domain, fallbackType, isRepeater = false, active = true, alt, size = 'w-7 h-7' }) => {
-  const [failed, setFailed] = useState(false);
-  const url = domain ? logoUrl(domain, LIGHT_THEME_DOMAINS.has(domain)) : '';
-
-  if (isRepeater || !domain || !url || failed) {
-    return (
-      <DeviceTypeIcon
-        type={fallbackType}
-        isRepeater={isRepeater}
-        active={active}
-        className="w-7 h-7"
-      />
-    );
-  }
-
-  return (
-    <img
-      src={url}
-      alt={`${alt} logo in PNG format`}
-      className={`${size} object-contain rounded-sm`}
-      onError={() => setFailed(true)}
-      loading="lazy"
-    />
-  );
-};
 
 // ──── Animated SVG flow line ────
 const FlowLine: React.FC<{
@@ -420,13 +299,7 @@ const DeviceNode: React.FC<{
         }}
       >
         <div className="w-8 h-8 flex items-center justify-center shrink-0">
-          <LogoImage
-            domain={getLogoDomain(device.name, device.vendor, device.type)}
-            fallbackType={device.type}
-            isRepeater={isRepeaterNode}
-            active={device.active}
-            alt={device.name}
-          />
+          <DeviceLogo device={device} />
         </div>
         <span
           className={`text-[11px] font-semibold text-center leading-tight max-w-[138px] truncate ${
@@ -598,7 +471,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
 
   // ──── Selection & hover highlighting state ────
   const [hoveredId, setHoveredId] = useState<string | null>(null);
-  const { openRepeater, modal } = useRepeaterModal(devices);
+  const { openDevice, modal } = useDeviceModal(devices);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   // ──── Pan & Zoom state ────
@@ -865,7 +738,8 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
 
   const handleToggleSelect = useCallback((id: string) => {
     setSelectedId((prev) => (prev === id ? null : id));
-  }, []);
+    openDevice(id);
+  }, [openDevice]);
 
   const activeCount = devices.filter(d => d.active).length;
   const wifiCount = devices.filter(d => d.active && d.connection === 'wifi').length;
@@ -1101,7 +975,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
                 isSelected={selectedId === node.device.id}
                 didDragRef={didDragRef}
                 onHover={setHoveredId}
-                onSelect={node.device.isRepeater ? openRepeater : handleToggleSelect}
+                onSelect={node.device.isRepeater ? openDevice : handleToggleSelect}
               />
             );
           })}

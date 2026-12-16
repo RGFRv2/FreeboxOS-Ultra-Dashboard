@@ -356,6 +356,12 @@ Avec un fichier Compose personnalisé, ajoutez `VITE_LOGO_DEV_TOKEN=${VITE_LOGO_
 
 La clé publique est visible dans le navigateur. Utilisez uniquement une clé publique `pk_`, jamais une clé secrète `sk_`.
 
+### Personnaliser le logo d’un appareil
+
+Cliquez sur un appareil dans le graphique réseau ou dans la liste d’accueil. Pour un répéteur, ouvrez **Modifier le logo**. Choisissez une marque par son domaine (par exemple `sony.com`), une image locale PNG, JPEG ou WebP de 256 Ko maximum, ou l’icône générique. Vérifiez l’aperçu puis cliquez sur **Enregistrer**. Le mode **Automatique** efface votre choix.
+
+Les préférences et images locales restent dans le stockage de ce navigateur. Elles sont associées à l’adresse MAC de l’appareil ou, à défaut, à son identifiant. Seule la recherche de marques nécessite une clé logo.dev. Le domaine saisi est transmis à logo.dev pour l’aperçu.
+
 ### Sans logos
 
 Si aucune cle API n'est configuree (`VITE_LOGO_DEV_TOKEN` vide ou absent), la visualisation fonctionne normalement avec des **icones generiques** (Lucide Icons) a la place des logos de marques. Aucune erreur ne sera affichee.

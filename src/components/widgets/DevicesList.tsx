@@ -1,4 +1,4 @@
-import { repeaterLink, useRepeaterModal } from '../modals/RepeaterModal';
+import { repeaterLink, useDeviceModal } from '../modals/DeviceModal';
 import React from 'react';
 import {
   Cable,
@@ -6,17 +6,16 @@ import {
   ArrowDown,
   ArrowUp
 } from 'lucide-react';
-import { DeviceTypeIcon } from '../ui/DeviceTypeIcon';
+import { DeviceLogo } from '../ui/DeviceLogo';
 import { formatSpeed } from '../../utils/constants';
 import type { Device } from '../../types';
 
 interface DevicesListProps {
   devices: Device[];
-  onDeviceClick?: (device: Device) => void;
 }
 
-export const DevicesList: React.FC<DevicesListProps> = ({ devices, onDeviceClick }) => {
-  const { openRepeater, modal } = useRepeaterModal(devices);
+export const DevicesList: React.FC<DevicesListProps> = ({ devices }) => {
+  const { openDevice, modal } = useDeviceModal(devices);
   const activeDevices = devices.filter(d => d.active);
   const inactiveDevices = devices.filter(d => !d.active);
   const allDevices = [...activeDevices, ...inactiveDevices];
@@ -57,13 +56,13 @@ export const DevicesList: React.FC<DevicesListProps> = ({ devices, onDeviceClick
           return (
           <div
             key={dev.id}
-            onClick={() => dev.isRepeater ? openRepeater(dev.id) : onDeviceClick?.(dev)}
-            role={dev.isRepeater ? 'button' : undefined}
-            tabIndex={dev.isRepeater ? 0 : undefined}
+            onClick={() => openDevice(dev.id)}
+            role="button"
+            tabIndex={0}
             onKeyDown={e => {
-              if (dev.isRepeater && (e.key === 'Enter' || e.key === ' ')) {
+              if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
-                openRepeater(dev.id);
+                openDevice(dev.id);
               }
             }}
             className={`
@@ -80,12 +79,7 @@ export const DevicesList: React.FC<DevicesListProps> = ({ devices, onDeviceClick
                 p-2 rounded-lg
                 ${dev.active ? 'bg-[#252525]' : 'bg-[#1a1a1a]'}
               `}>
-                <DeviceTypeIcon
-                  type={dev.type}
-                  isRepeater={dev.isRepeater}
-                  active={dev.active}
-                  size={18}
-                />
+                <DeviceLogo device={dev} size={18} />
               </div>
               <div className="flex flex-col min-w-0">
                 <span className={`text-sm font-medium truncate ${dev.active ? 'text-gray-200' : 'text-gray-500'}`}>

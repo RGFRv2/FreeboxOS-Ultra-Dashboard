@@ -31,7 +31,7 @@ import { ParentalControlModal } from '../components/modals/ParentalControlModal'
 import { PortForwardingModal } from '../components/modals/PortForwardingModal';
 import { VpnModal } from '../components/modals/VpnModal';
 import { RebootScheduleModal } from '../components/modals/RebootScheduleModal';
-import { repeaterLink, useRepeaterModal } from '../components/modals/RepeaterModal';
+import { repeaterLink, useDeviceModal } from '../components/modals/DeviceModal';
 import { useLanStore } from '../stores/lanStore';
 import { useAuthStore } from '../stores/authStore';
 import { useSystemStore } from '../stores/systemStore';
@@ -132,7 +132,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onBack }) => {
   // Get devices from LAN store for parental control
   const { devices } = useLanStore();
   const repeaters = devices.filter(d => d.isRepeater);
-  const { openRepeater, modal } = useRepeaterModal(devices);
+  const { openDevice, modal } = useDeviceModal(devices);
   const { reboot } = useSystemStore();
 
   // Get permissions and freebox URL from auth store
@@ -1080,7 +1080,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onBack }) => {
               <SettingRow key={d.id} label={d.name}>
                 <div className="flex flex-wrap items-center justify-end gap-3 text-sm">
                   <span className="text-gray-400">{repeaterLink(d)}</span>
-                  <button onClick={() => openRepeater(d.id)} className="rounded-lg bg-violet-500/15 px-3 py-2 text-violet-200 hover:bg-violet-500/25">
+                  <button onClick={() => openDevice(d.id)} className="rounded-lg bg-violet-500/15 px-3 py-2 text-violet-200 hover:bg-violet-500/25">
                     {d.active && d.repeaterId != null ? 'Redémarrer…' : 'Détails'}
                   </button>
                 </div>
