@@ -9,7 +9,7 @@
 # multi-arch "You installed esbuild for another platform" crash on ARM64
 # hosts (Freebox Ultra VM, Raspberry Pi, Apple Silicon) that hit issue #69
 # after #63.
-FROM --platform=$BUILDPLATFORM node:20-alpine AS builder
+FROM --platform=$BUILDPLATFORM node:24.24.0-alpine3.25 AS builder
 
 WORKDIR /app
 
@@ -30,7 +30,7 @@ RUN npm run build
 # Stage 2: Install production dependencies on native platform
 # (QEMU crashes running npm under arm64 emulation — --ignore-scripts keeps
 # node_modules pure-JS so it's safe to copy across architectures)
-FROM --platform=$BUILDPLATFORM node:20-alpine AS deps
+FROM --platform=$BUILDPLATFORM node:24.24.0-alpine3.25 AS deps
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
@@ -38,7 +38,7 @@ RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 # Stage 3: Production image (target platform)
 # Runs plain Node on a pre-bundled JS entrypoint — no TypeScript, no tsx,
 # no native esbuild binary required at runtime.
-FROM node:20-alpine AS production
+FROM node:24.24.0-alpine3.25 AS production
 
 # Security: Create non-root user
 RUN addgroup -g 1001 -S nodejs && \
@@ -49,13 +49,15 @@ WORKDIR /app
 # Create data directory for persistent token storage
 RUN mkdir -p /app/data && chown -R freebox:nodejs /app/data
 
+# Application files stay owned by root: the runtime user can read them but not
+# modify them. Only /app/data (token, schedule, password) is writable.
 # Copy package files and pre-installed production node_modules from deps stage
-COPY --chown=freebox:nodejs package*.json ./
-COPY --chown=freebox:nodejs --from=deps /app/node_modules ./node_modules
+COPY package*.json ./
+COPY --from=deps /app/node_modules ./node_modules
 
 # Copy built frontend and pre-bundled backend from builder
-COPY --chown=freebox:nodejs --from=builder /app/dist ./dist
-COPY --chown=freebox:nodejs --from=builder /app/dist-server ./dist-server
+COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/dist-server ./dist-server
 
 # Environment variables with defaults
 ENV NODE_ENV=production
