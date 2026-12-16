@@ -39,6 +39,8 @@ services:
       - PORT=3000
       - FREEBOX_HOST=${FREEBOX_HOST:-mafreebox.freebox.fr}
       - DASHBOARD_PASSWORD=${DASHBOARD_PASSWORD:-}
+      # Set only behind an HTTPS reverse proxy (true, hop count, or proxy subnet)
+      - TRUST_PROXY=${TRUST_PROXY:-}
       - FREEBOX_TOKEN_FILE=/app/data/freebox_token.json
     volumes:
       # Persistent storage for Freebox authentication token

@@ -129,7 +129,8 @@ setInterval(() => {
 }, 60 * 60 * 1000).unref();
 
 function isSecureRequest(req: Request): boolean {
-  return req.secure || req.headers['x-forwarded-proto'] === 'https';
+  // req.secure reads X-Forwarded-Proto only when TRUST_PROXY is set
+  return req.secure;
 }
 
 function setSessionCookie(req: Request, res: Response, value: string, maxAgeMs: number) {
@@ -153,7 +154,8 @@ function setSessionCookie(req: Request, res: Response, value: string, maxAgeMs: 
 export function isSameOrigin(req: IncomingMessage): boolean {
   const origin = req.headers.origin;
   if (!origin) return true;
-  const host = req.headers['x-forwarded-host'] || req.headers.host;
+  // X-Forwarded-Host is only meaningful (and only trusted) behind a reverse proxy
+  const host = (process.env.TRUST_PROXY && req.headers['x-forwarded-host']) || req.headers.host;
   if (!host) return false;
   try {
     return new URL(origin).host === String(host).split(',')[0].trim();
@@ -167,7 +169,9 @@ export function isSameOrigin(req: IncomingMessage): boolean {
 const failures = new Map<string, { count: number; resetAt: number }>();
 
 function clientKey(req: Request): string {
-  return req.socket.remoteAddress || 'unknown';
+  // req.ip honours TRUST_PROXY: behind a reverse proxy every client would
+  // otherwise share the proxy address, and 5 failures would lock everyone out.
+  return req.ip || req.socket.remoteAddress || 'unknown';
 }
 
 function isLockedOut(key: string): boolean {

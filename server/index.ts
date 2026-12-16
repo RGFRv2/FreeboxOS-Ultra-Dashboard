@@ -35,8 +35,14 @@ import dhcpRoutes from './routes/dhcp.js';
 const app = express();
 
 // Trust X-Forwarded-* only when explicitly behind a reverse proxy
-if (process.env.TRUST_PROXY) {
-  app.set('trust proxy', process.env.TRUST_PROXY);
+// TRUST_PROXY accepts what Express does: "true", a hop count ("1"), or a
+// comma-separated list of proxy addresses/subnets ("loopback", "10.0.0.0/8").
+const trustProxy = process.env.TRUST_PROXY?.trim();
+if (trustProxy) {
+  app.set(
+    'trust proxy',
+    trustProxy === 'true' ? true : /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy
+  );
 }
 app.disable('x-powered-by');
 

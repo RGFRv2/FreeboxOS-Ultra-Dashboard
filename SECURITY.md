@@ -25,7 +25,7 @@ Ce fork corrige plusieurs failles du projet d'origine (HGHugo/FreeboxOS-Ultra-Da
 - `DASHBOARD_BIND` (Docker) : interface exposée, `127.0.0.1` pour un accès depuis cette machine seulement.
 - `HOST` (hors Docker) : interface d'écoute du serveur Node.
 - `FREEBOX_ALLOWED_URLS` : URL Freebox supplémentaires autorisées, séparées par des virgules.
-- `TRUST_PROXY` : à définir uniquement derrière un reverse proxy HTTPS.
+- `TRUST_PROXY` : à définir uniquement derrière un reverse proxy HTTPS : `true`, un nombre de sauts (`1`) ou une liste d'adresses ou de sous-réseaux du proxy (`172.16.0.0/12`). Il sert à trois choses : l'anti-bruteforce compte les échecs par client et non par adresse du proxy, le cookie de session reçoit l'attribut `Secure`, et `X-Forwarded-Host` est pris en compte dans le contrôle d'origine. Sans lui, ces en-têtes sont ignorés.
 
 ## Points restants connus
 
