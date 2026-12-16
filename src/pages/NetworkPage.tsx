@@ -21,6 +21,7 @@ import { DeviceTypeIcon } from '../components/ui/DeviceTypeIcon';
 import { formatSpeed } from '../utils/constants';
 import {
   computeNetworkLayout,
+  getNetworkColumnLimit,
   CARD_WIDTH,
   CARD_HEIGHT,
   REPEATER_CARD_HEIGHT,
@@ -678,8 +679,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
 
   const modelName = capabilities?.modelName || 'Freebox';
 
-  const aspect = dimensions.width / (dimensions.height || 1);
-  const columnLimit = aspect < 1 ? 3 : aspect < 1.5 ? 4 : 5;
+  const columnLimit = getNetworkColumnLimit(dimensions.width, dimensions.height);
   const layout = useMemo(
     () => computeNetworkLayout(devices, filter, columnLimit),
     [devices, filter, columnLimit]
