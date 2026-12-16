@@ -89,12 +89,35 @@ export const freeboxTlsOptions: tls.ConnectionOptions = tlsVerify
 
 const freeboxAgent = new Agent({ connect: freeboxTlsOptions });
 
+/** Whether Freebox certificates are verified (FREEBOX_TLS_VERIFY is not "false"). */
+export const freeboxTlsVerify = tlsVerify;
+
+/**
+ * Whether a Freebox URL may carry the session token. With verification on, only
+ * HTTPS is accepted: a plain http:// FREEBOX_URL or FREEBOX_ALLOWED_URLS entry
+ * would otherwise send X-Fbx-App-Auth in clear text on the LAN.
+ */
+export function isSecureFreeboxUrl(url: string): boolean {
+  try {
+    const { protocol } = new URL(url);
+    return protocol === 'https:' || (!tlsVerify && protocol === 'http:');
+  } catch {
+    return false;
+  }
+}
+
 /**
  * HTTP client bound to the Freebox TLS policy. Use freeboxHttp.fetch for every
- * Freebox request. It is an object property so tests can mock it
+ * Freebox request. It refuses non-HTTPS URLs (unless verification is disabled)
+ * and redirects, so the token never follows a redirect to another origin.
+ * It is an object property so tests can mock it
  * (t.mock.method(freeboxHttp, 'fetch', ...)).
  */
 export const freeboxHttp = {
-  fetch: ((url: string, init?: RequestInit) =>
-    undiciFetch(url, { ...(init as object), dispatcher: freeboxAgent })) as unknown as typeof fetch
+  fetch: ((url: string, init?: RequestInit) => {
+    if (!isSecureFreeboxUrl(String(url))) {
+      return Promise.reject(Object.assign(new Error('Refused non-HTTPS Freebox URL'), { code: 'INSECURE_FREEBOX_URL' }));
+    }
+    return undiciFetch(url, { ...(init as object), redirect: 'error', dispatcher: freeboxAgent });
+  }) as unknown as typeof fetch
 };

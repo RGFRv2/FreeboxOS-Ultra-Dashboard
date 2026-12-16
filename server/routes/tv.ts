@@ -37,6 +37,34 @@ router.get('/channels', asyncHandler(async (_req, res) => {
   res.json(result);
 }));
 
+// GET /api/tv/logo/:file - Channel logo proxied from the box (same origin, pinned TLS)
+const logoCache = new Map<string, {contentType: string; body: Buffer}>();
+const LOGO_CACHE_MAX = 2000;
+router.get('/logo/:file', asyncHandler(async (req, res) => {
+  const file = String(req.params.file);
+  if (!/^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*\.(png|jpe?g|gif|webp|svg)$/i.test(file)) {
+    res.status(400).json({ success: false, error: { code: 'INVALID_PARAM', message: 'Invalid logo name' } });
+    return;
+  }
+  let logo = logoCache.get(file) ?? null;
+  if (!logo) {
+    logo = await freeboxApi.getChannelLogo(file);
+    if (logo && logoCache.size < LOGO_CACHE_MAX) logoCache.set(file, logo);
+  }
+  if (!logo) {
+    res.status(404).end();
+    return;
+  }
+  res.set({
+    'Content-Type': logo.contentType,
+    'Cache-Control': 'private, max-age=86400',
+    'X-Content-Type-Options': 'nosniff',
+    // SVG from the box must not run scripts when opened directly
+    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+  });
+  res.send(logo.body);
+}));
+
 // GET /api/tv/bouquets - Get channel bouquets
 router.get('/bouquets', asyncHandler(async (_req, res) => {
   const result = await freeboxApi.getTvBouquets();
