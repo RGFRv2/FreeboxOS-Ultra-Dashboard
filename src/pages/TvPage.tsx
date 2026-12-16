@@ -311,6 +311,11 @@ const EpgTimeline: React.FC<{
     onTimelineStartChange: (timestamp: number) => void;
 }> = ({programs, onRecord, onLoadMore, onDateChange, timelineStartTimestamp, onTimelineStartChange}) => {
     const [visibleChannels, setVisibleChannels] = useState(15);
+    const [preview, setPreview] = useState<EpgEntry | null>(null);
+    const previewRef = useRef<HTMLDialogElement>(null);
+    useEffect(() => {
+        if (preview) previewRef.current?.showModal();
+    }, [preview]);
     const [tooltip, setTooltip] = useState<{ program: EpgEntry; x: number; y: number } | null>(null);
     const [timelineHours, setTimelineHours] = useState(12); // Start with 12 hours
     const [channelFilter, setChannelFilter] = useState('');
@@ -830,8 +835,12 @@ const EpgTimeline: React.FC<{
                                         return (
                                             <button
                                                 key={`${program.id}-${program.date}`}
-                                                onClick={() => onRecord(program)}
-                                                onMouseEnter={(e) => {
+                                                onClick={() => {
+                                                    if (window.matchMedia('(hover: none), (max-width: 767px)').matches) setPreview(program);
+                                                    else onRecord(program);
+                                                }}
+                                                onPointerEnter={(e) => {
+                                                    if (e.pointerType !== 'mouse') return;
                                                     const rect = e.currentTarget.getBoundingClientRect();
                                                     setTooltip({
                                                         program,
@@ -839,7 +848,7 @@ const EpgTimeline: React.FC<{
                                                         y: rect.top
                                                     });
                                                 }}
-                                                onMouseLeave={() => setTooltip(null)}
+                                                onPointerLeave={() => setTooltip(null)}
                                                 className={`absolute top-1 h-12 rounded px-1.5 text-left overflow-hidden transition-colors ${
                                                     live
                                                         ? 'bg-red-900/40 border border-red-500/50 hover:bg-red-900/60'
@@ -879,6 +888,20 @@ const EpgTimeline: React.FC<{
                 )}
             </div>
 
+            {preview && (
+                <dialog ref={previewRef} onCancel={() => setPreview(null)} aria-label="Détails du programme"
+                    className="m-auto w-[min(24rem,92vw)] max-h-[85dvh] overflow-y-auto rounded-2xl bg-[#151515] p-5 text-gray-200 backdrop:bg-black/70">
+                    <div className="flex items-start justify-between gap-3">
+                        <h3 className="font-semibold">{preview.title}</h3>
+                        <button aria-label="Fermer" className="p-2" onClick={() => setPreview(null)}><X size={18}/></button>
+                    </div>
+                    <p className="text-sm text-purple-300">{preview.channelName} · {formatTime(preview.date)} – {formatTime(preview.date + preview.duration)}</p>
+                    <p className="mt-2 text-xs text-gray-400">{new Date(preview.date * 1000).toLocaleDateString('fr-FR')} {preview.category_name}</p>
+                    <p className="my-4 text-sm">{preview.desc}</p>
+                    <button className="rounded-lg bg-purple-700 px-3 py-3 text-sm text-white"
+                        onClick={() => { setPreview(null); onRecord(preview); }}>Programmer l’enregistrement</button>
+                </dialog>
+            )}
             {/* Tooltip */}
             {tooltip && (
                 <ProgramTooltip

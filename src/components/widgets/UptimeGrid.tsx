@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Clock, RefreshCw, HelpCircle } from 'lucide-react';
 import { useOutageHistory } from '../../hooks/useOutageHistory';
 import { computeDailyAvailability, describeDay } from '../../utils/dailyAvailability';
@@ -26,6 +26,8 @@ export const UptimeGrid: React.FC<UptimeGridProps> = ({
   uptimeSeconds
 }) => {
   const { data } = useOutageHistory();
+  // Touch screens have no hover: a tap shows the day's tooltip text below the grid
+  const [dayInfo, setDayInfo] = useState('');
   // Recomputed when the readings refresh (every minute)
   const summary = useMemo(() => (data ? computeDailyAvailability(data, Date.now()) : null), [data]);
 
@@ -66,6 +68,9 @@ export const UptimeGrid: React.FC<UptimeGridProps> = ({
         {(summary?.days ?? []).map((day) => (
           <div
             key={day.date}
+            onPointerDown={(e) => {
+              if (e.pointerType === 'touch') setDayInfo(describeDay(day));
+            }}
             className={`h-7 rounded transition-all hover:scale-110 cursor-help flex items-center justify-center ${
               day.status === 'up'
                 ? day.boxOnly
@@ -88,6 +93,8 @@ export const UptimeGrid: React.FC<UptimeGridProps> = ({
           </div>
         ))}
       </div>
+
+      {dayInfo && <p role="status" className="text-center text-xs text-gray-300">{dayInfo}</p>}
 
       {/* Labels */}
       <div className="flex justify-between text-[10px] text-gray-500 font-mono mt-1">

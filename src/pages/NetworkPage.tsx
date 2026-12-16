@@ -1,3 +1,5 @@
+import { pinchZoom } from '../utils/pinchZoom';
+import { DevicesList } from '../components/widgets/DevicesList';
 import { wifiSignal } from '../utils/wifiSignal';
 import { repeaterLink, useDeviceModal } from '../components/modals/DeviceModal';
 import React, { useEffect, useRef, useMemo, useState, useCallback } from 'react';
@@ -291,8 +293,8 @@ const DeviceNode: React.FC<{
             onSelect(device.id);
           }
         }}
-        onMouseEnter={() => onHover(device.id)}
-        onMouseLeave={() => onHover(null)}
+        onPointerEnter={e => { if (e.pointerType === 'mouse') onHover(device.id); }}
+        onPointerLeave={e => { if (e.pointerType === 'mouse') onHover(null); }}
         onClick={(e) => {
           e.stopPropagation();
           if (didDragRef.current) return;
@@ -481,7 +483,9 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isPanning, setIsPanning] = useState(false);
-  const isPointerDownRef = useRef(false);
+  const [listView, setListView] = useState(() => window.innerWidth < 768);
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<{ start: { x: number; y: number }[]; zoom: number; pan: { x: number; y: number } } | null>(null);
   const didDragRef = useRef(false);
   const panStart = useRef({ x: 0, y: 0 });
   const panOrigin = useRef({ x: 0, y: 0 });
@@ -519,6 +523,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
   // Responsive container dimensions
   useEffect(() => {
     const updateDimensions = () => {
+      if (window.innerWidth >= 768) setListView(false);
       if (containerRef.current) {
         const rect = containerRef.current.getBoundingClientRect();
         if (rect.width > 0 && rect.height > 0) {
@@ -532,7 +537,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
     updateDimensions();
     window.addEventListener('resize', updateDimensions);
     return () => window.removeEventListener('resize', updateDimensions);
-  }, []);
+  }, [listView]);
 
   // Prevent default wheel on the container (passive: false required)
   useEffect(() => {
@@ -598,14 +603,33 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
   // ──── Mouse pan handlers (do not capture before drag threshold so card clicks work) ────
   const handlePointerDown = useCallback((e: React.PointerEvent) => {
     if (e.button !== 0) return;
-    isPointerDownRef.current = true;
+    const points = pointers.current;
+    if (points.size >= 2) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    points.set(e.pointerId, { x: e.clientX - rect.left, y: e.clientY - rect.top });
+    if (points.size === 2) {
+      pinch.current = { start: [...points.values()], zoom, pan };
+      didDragRef.current = true;
+      for (const id of points.keys()) e.currentTarget.setPointerCapture(id);
+      return;
+    }
     didDragRef.current = false;
     panStart.current = { x: e.clientX, y: e.clientY };
     panOrigin.current = { ...pan };
-  }, [pan]);
+  }, [pan, zoom]);
 
   const handlePointerMove = useCallback((e: React.PointerEvent) => {
-    if (!isPointerDownRef.current) return;
+    const points = pointers.current;
+    if (!points.has(e.pointerId)) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    points.set(e.pointerId, { x: e.clientX - rect.left, y: e.clientY - rect.top });
+    if (pinch.current && points.size === 2) {
+      const initial = pinch.current;
+      const next = pinchZoom(initial.start, [...points.values()], initial.pan, initial.zoom, MIN_ZOOM, MAX_ZOOM);
+      setZoom(next.zoom);
+      setPan(next.pan);
+      return;
+    }
     const dx = e.clientX - panStart.current.x;
     const dy = e.clientY - panStart.current.y;
     if (!didDragRef.current && Math.hypot(dx, dy) >= 5) {
@@ -619,7 +643,15 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
   }, []);
 
   const handlePointerUp = useCallback((e: React.PointerEvent) => {
-    isPointerDownRef.current = false;
+    if (!pointers.current.delete(e.pointerId)) return;
+    pinch.current = null;
+    const [remaining] = pointers.current.values();
+    if (remaining) {
+      const rect = e.currentTarget.getBoundingClientRect();
+      panStart.current = { x: remaining.x + rect.left, y: remaining.y + rect.top };
+      panOrigin.current = pan;
+      return;
+    }
     setIsPanning(false);
     if (containerRef.current?.hasPointerCapture?.(e.pointerId)) {
       containerRef.current.releasePointerCapture(e.pointerId);
@@ -629,7 +661,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
         didDragRef.current = false;
       }, 0);
     }
-  }, []);
+  }, [pan]);
 
   // ──── Wheel zoom ────
   const handleWheel = useCallback((e: React.WheelEvent) => {
@@ -747,6 +779,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
   const wifiCount = devices.filter(d => d.active && d.connection === 'wifi').length;
   const ethCount = devices.filter(d => d.active && d.connection === 'ethernet').length;
 
+  const mobileList = listView && dimensions.width < 768;
   const zoomPercent = Math.round(zoom * 100);
 
   return (
@@ -754,16 +787,17 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
       {modal}
       {/* Header */}
       <div className="sticky top-0 z-10 bg-[#0a0a0a]/95 backdrop-blur-md border-b border-gray-800">
-        <div className="max-w-[1920px] mx-auto px-4 py-3 flex items-center justify-between">
-          <div className="flex items-center gap-3">
+        <div className="max-w-[1920px] mx-auto px-2 py-2 md:px-4 md:py-3 flex items-center justify-between">
+          <div className="flex items-center gap-1 md:gap-3">
             <button
+              aria-label="Retour"
               onClick={onBack}
               className="p-2 hover:bg-gray-800 rounded-lg transition-colors"
             >
               <ChevronLeft size={20} />
             </button>
             <h1 className="text-lg font-bold text-white">Réseau</h1>
-            <div className="flex items-center gap-3 ml-4 text-xs text-gray-500">
+            <div className="hidden lg:flex items-center gap-3 ml-4 text-xs text-gray-500">
               <span className="flex items-center gap-1">
                 <span className="w-2 h-2 rounded-full bg-emerald-400" />
                 {activeCount} actifs
@@ -790,19 +824,24 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] text-gray-500 px-2 py-1 rounded-lg bg-[#121212] border border-gray-800/80">
+            <span className="hidden md:inline-flex items-center gap-1.5 text-[11px] text-gray-500 px-2 py-1 rounded-lg bg-[#121212] border border-gray-800/80">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
               Auto 3s
             </span>
+            <button className="md:hidden min-h-10 rounded-lg bg-gray-800 px-3 text-xs text-gray-100"
+              onClick={() => { window.scrollTo(0, 0); setListView(value => !value); }}>
+              {mobileList ? 'Graphique' : 'Liste'}
+            </button>
             <button
               onClick={() => setFilter(f => f === 'all' ? 'active' : 'all')}
-              className={`text-xs px-3 py-1.5 rounded-lg border transition-colors ${
+              className={`max-md:min-h-10 text-xs px-3 py-1.5 rounded-lg border transition-colors ${
                 filter === 'active'
                   ? 'bg-emerald-900/30 border-emerald-700/50 text-emerald-400'
                   : 'bg-[#151515] border-gray-700 text-gray-400'
               }`}
             >
-              {filter === 'active' ? 'Actifs uniquement' : 'Tous les appareils'}
+              <span className="md:hidden">{filter === 'active' ? 'Actifs' : 'Tous'}</span>
+              <span className="hidden md:inline">{filter === 'active' ? 'Actifs uniquement' : 'Tous les appareils'}</span>
             </button>
             <button
               onClick={() => fetchDevices()}
@@ -815,10 +854,13 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
         </div>
       </div>
 
+      {mobileList && <div className="px-3 py-4">
+        <DevicesList devices={layout.nodes.map(node => node.device)} />
+      </div>}
       {/* Network topology canvas — pannable & zoomable */}
       <div
         ref={containerRef}
-        className="relative w-full overflow-hidden select-none"
+        className={`network-canvas relative w-full overflow-hidden select-none ${mobileList ? 'hidden' : ''}`}
         style={{
           height: 'calc(100vh - 130px)',
           cursor: isPanning ? 'grabbing' : 'grab',
@@ -834,6 +876,10 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
+        onPointerLeave={e => {
+          if (!e.currentTarget.hasPointerCapture(e.pointerId)) handlePointerUp(e);
+        }}
+        onLostPointerCapture={e => { if (e.target === e.currentTarget) handlePointerUp(e); }}
         onClick={() => {
           if (!didDragRef.current) {
             setSelectedId(null);
@@ -993,7 +1039,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
 
         {/* Zoom controls (bottom-right, above legend) */}
         <div
-          className="absolute bottom-4 right-4 flex flex-col items-center gap-1 bg-[#121212]/90 backdrop-blur-sm border border-gray-800 rounded-xl p-1.5 z-20"
+          className="absolute bottom-2 right-2 md:bottom-4 md:right-4 flex md:flex-col items-center gap-1 bg-[#121212]/90 backdrop-blur-sm border border-gray-800 rounded-xl p-1.5 z-20"
           onMouseDown={(e) => e.stopPropagation()}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
@@ -1015,7 +1061,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
           >
             <ZoomOut size={16} />
           </button>
-          <div className="w-6 border-t border-gray-700 my-0.5" />
+          <div className="hidden md:block w-6 border-t border-gray-700 my-0.5" />
           <button
             onClick={() => fitToView(layout.width, layout.height)}
             className="p-2 hover:bg-gray-700 rounded-lg transition-colors text-gray-400 hover:text-white"
@@ -1027,7 +1073,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
 
         {/* Legend (bottom-left) */}
         <div
-          className="absolute bottom-4 left-4 bg-[#121212]/90 backdrop-blur-sm border border-gray-800 rounded-xl px-4 py-3 flex items-center gap-5 text-[10px] z-20"
+          className="absolute bottom-4 left-4 bg-[#121212]/90 backdrop-blur-sm border border-gray-800 rounded-xl px-4 py-3 hidden md:flex items-center gap-5 text-[10px] z-20"
           onMouseDown={(e) => e.stopPropagation()}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}

@@ -1,5 +1,7 @@
 import React, { useMemo } from 'react';
 import {
+  Menu,
+  X,
   Settings,
   Tv,
   Phone,
@@ -57,13 +59,50 @@ export const Footer: React.FC<FooterProps> = ({
     });
   }, [capabilities?.vmSupport]);
 
+  const menu = React.useRef<HTMLDialogElement>(null);
+  const primary = ['dashboard', 'network', 'analytics', 'settings'];
   const handleTabClick = (tabId: PageType) => {
+    menu.current?.close();
+    if (window.innerWidth < 768) window.scrollTo(0, 0);
     onPageChange?.(tabId);
   };
 
   return (
-    <footer className="fixed bottom-0 left-0 right-0 bg-[#0a0a0a]/90 backdrop-blur-md border-t border-gray-800 p-3 z-50">
-      <div className="flex items-center justify-between max-w-[1920px] mx-auto px-2">
+    <footer className="fixed bottom-0 left-0 right-0 bg-[#0a0a0a]/90 backdrop-blur-md border-t border-gray-800 p-1.5 md:p-3 z-50 mobile-nav">
+      <nav className="grid grid-cols-5 gap-1 md:hidden" aria-label="Navigation mobile">
+        {visibleTabs.filter(tab => primary.includes(tab.id)).map(({ id, icon: Icon, label }) => (
+          <button key={id} onClick={() => handleTabClick(id)} aria-current={currentPage === id ? 'page' : undefined}
+            className={`flex flex-col items-center gap-1 rounded-lg py-2 text-[10px] ${currentPage === id ? 'bg-blue-500/15 text-blue-300' : 'text-gray-400'}`}>
+            <Icon size={19} />{id === 'analytics' ? 'Stats' : id === 'settings' ? 'Réglages' : label}
+          </button>
+        ))}
+        <button onClick={() => menu.current?.showModal()} aria-haspopup="dialog"
+          className={`flex flex-col items-center gap-1 rounded-lg py-2 text-[10px] ${primary.includes(currentPage) ? 'text-gray-400' : 'bg-blue-500/15 text-blue-300'}`}>
+          <Menu size={19} />Menu
+        </button>
+      </nav>
+      <dialog ref={menu} aria-label="Menu" className="m-auto w-[min(24rem,92vw)] rounded-2xl bg-[#151515] p-4 text-gray-200 backdrop:bg-black/70">
+        <div className="flex items-center justify-between">
+          <h2 className="font-semibold">Menu</h2>
+          <button className="p-3" aria-label="Fermer" onClick={() => menu.current?.close()}><X size={18} /></button>
+        </div>
+        <div className="grid grid-cols-2 gap-2 text-sm">
+          {visibleTabs.filter(tab => !primary.includes(tab.id)).map(({ id, icon: Icon, label }) => (
+            <button key={id} className="flex items-center gap-2 rounded-xl bg-gray-800 px-3 py-4" onClick={() => handleTabClick(id)}>
+              <Icon size={18} />{label}
+            </button>
+          ))}
+        </div>
+        <div className="mt-4 border-t border-gray-800 pt-2 text-sm">
+          <button className="flex w-full items-center gap-3 p-3" onClick={() => { menu.current?.close(); onLogout?.(); }}>
+            <LogOut size={18} />Déconnexion
+          </button>
+          <button className="flex w-full items-center gap-3 p-3 text-red-300" onClick={() => { menu.current?.close(); onReboot?.(); }}>
+            <Power size={18} />Redémarrer la Freebox
+          </button>
+        </div>
+      </dialog>
+      <div className="hidden md:flex items-center justify-between max-w-[1920px] mx-auto px-2">
         {/* Navigation tabs */}
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
           {visibleTabs.map((tab) => {

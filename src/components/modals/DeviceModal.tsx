@@ -1,5 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { RotateCw, X } from 'lucide-react';
+import { useLanStore } from '../../stores/lanStore';
+import { normalizeWifiBandLabel } from '../../utils/wifiBands';
+import { formatSpeed } from '../../utils/constants';
 import { wifiSignal } from '../../utils/wifiSignal';
 import { LogoEditor } from './LogoEditor';
 import { api } from '../../api/client';
@@ -28,6 +31,10 @@ export function useDeviceModal(devices: Device[]) {
 }
 
 const DeviceModal: React.FC<{ device: Device; close: () => void }> = ({ device, close }) => {
+  const mobile = window.matchMedia('(hover: none), (max-width: 767px)').matches;
+  const parent = useLanStore(state => state.devices.find(d => d.id === device.parentId)?.name);
+  const quality = wifiSignal(device.accessPoint?.signal);
+  const band = normalizeWifiBandLabel(device.accessPoint?.band);
   const dialog = useRef<HTMLDialogElement>(null);
   const [state, setState] = useState<'idle' | 'confirm' | 'pending' | 'sent'>('idle');
   const [error, setError] = useState('');
@@ -52,21 +59,37 @@ const DeviceModal: React.FC<{ device: Device; close: () => void }> = ({ device, 
 
   return (
     <dialog ref={dialog} aria-labelledby="repeater-title" onCancel={close}
-      className="m-auto w-[min(24rem,92vw)] rounded-2xl border border-gray-700 bg-[#151515] p-5 text-gray-200 shadow-xl backdrop:bg-black/70">
+      className="m-auto max-h-[90dvh] overflow-y-auto overscroll-contain w-[min(24rem,92vw)] rounded-2xl border border-gray-700 bg-[#151515] p-5 text-gray-200 shadow-xl backdrop:bg-black/70">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-xs text-violet-300">{device.isRepeater ? 'Répéteur Freebox' : 'Logo du périphérique'}</p>
+          <p className="text-xs text-violet-300">{device.isRepeater ? 'Répéteur Freebox' : mobile ? 'Périphérique' : 'Logo du périphérique'}</p>
           <h2 id="repeater-title" className="break-words text-lg font-semibold">{device.name}</h2>
         </div>
-        <button aria-label="Fermer" onClick={close} className="p-1 text-gray-400 hover:text-white"><X size={18} /></button>
+        <button aria-label="Fermer" onClick={close} className="p-2 md:p-1 text-gray-400 hover:text-white"><X size={18} /></button>
       </div>
-      {device.isRepeater && <p className="mt-4 text-sm">{repeaterLink(device)}</p>}
-      {device.isRepeater && device.active && device.connection === 'wifi' && !wifiSignal(device.accessPoint?.signal) &&
+      {mobile && <div className="mt-4 space-y-2 rounded-xl bg-black/30 p-3 text-sm">
+        <div className="flex items-center justify-between gap-2">
+          <span>{repeaterLink(device, false)} {device.active && device.connection === 'wifi' && band}</span>
+          {device.active && device.connection === 'wifi' && (
+            quality ? <span className={quality.color}>{quality.label} · {device.accessPoint?.signal} dBm</span>
+              : <span className="text-xs text-gray-400">Signal indisponible</span>
+          )}
+        </div>
+        {device.active && <>
+          <p className="break-words text-xs text-gray-300">Via {parent || 'Freebox'}</p>
+          <div className="flex flex-wrap gap-3 text-xs">
+            <span className="text-blue-300">↓ {formatSpeed(device.rateDown ?? device.speedDown * 125000)}</span>
+            <span className="text-emerald-300">↑ {formatSpeed(device.rateUp ?? device.speedUp * 125000)}</span>
+          </div>
+        </>}
+      </div>}
+      {!mobile && device.isRepeater && <p className="mt-4 text-sm">{repeaterLink(device)}</p>}
+      {!mobile && device.isRepeater && device.active && device.connection === 'wifi' && !wifiSignal(device.accessPoint?.signal) &&
         <p className="text-xs text-gray-400">Puissance du signal indisponible</p>}
       <p className="mt-1 text-xs text-gray-400">{[device.ip, device.mac].filter(Boolean).join(' · ')}</p>
-      {device.isRepeater ? (
+      {mobile || device.isRepeater ? (
         <details className="mt-4 text-sm">
-          <summary className="cursor-pointer text-violet-300">Modifier le logo</summary>
+          <summary className="cursor-pointer py-2 md:py-0 text-violet-300">Modifier le logo</summary>
           <LogoEditor device={device} close={close} />
         </details>
       ) : <LogoEditor device={device} close={close} />}

@@ -1,3 +1,4 @@
+import { useTooltipTrigger } from '../../hooks/useTooltipTrigger';
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -125,7 +126,7 @@ const Tooltip: React.FC<{
       const rect = parentRef.current.getBoundingClientRect();
       setPosition({
         top: rect.bottom + 8,
-        left: rect.left
+        left: Math.max(8, Math.min(rect.left, window.innerWidth - 248))
       });
     } else {
       setPosition(null);
@@ -137,7 +138,7 @@ const Tooltip: React.FC<{
 
   const tooltipContent = (
     <div
-      className="fixed z-[9999] bg-[#1a1a1a] border border-gray-700 rounded-lg shadow-xl p-3 min-w-[200px] whitespace-nowrap"
+      className="fixed z-[9999] bg-[#1a1a1a] border border-gray-700 rounded-lg shadow-xl p-3 min-w-[200px] max-md:w-[min(240px,94vw)] max-md:whitespace-normal md:whitespace-nowrap"
       style={{ top: position.top, left: position.left }}
     >
       <div className="text-xs font-semibold text-gray-400 mb-2 uppercase tracking-wide">{title}</div>
@@ -160,15 +161,9 @@ export const Header: React.FC<HeaderProps> = ({ systemInfo, connectionStatus }) 
   // Get capabilities for model name (respects mock mode)
   const { getModel } = useCapabilitiesStore();
 
-  // State for tooltips
-  const [showCpuTooltip, setShowCpuTooltip] = useState(false);
-  const [showHddTooltip, setShowHddTooltip] = useState(false);
-  const [showFanTooltip, setShowFanTooltip] = useState(false);
-
-  // Refs for tooltip positioning
-  const cpuRef = React.useRef<HTMLDivElement | null>(null);
-  const hddRef = React.useRef<HTMLDivElement | null>(null);
-  const fanRef = React.useRef<HTMLDivElement | null>(null);
+  const cpu = useTooltipTrigger<HTMLDivElement>();
+  const hdd = useTooltipTrigger<HTMLDivElement>();
+  const fan = useTooltipTrigger<HTMLDivElement>();
 
   // Set favicon dynamically based on Freebox model
   // TODO: Add different logos for other models (delta, pop, revolution)
@@ -221,11 +216,11 @@ export const Header: React.FC<HeaderProps> = ({ systemInfo, connectionStatus }) 
 
 
       {/* Status badges */}
-      <div className="flex items-center gap-2 overflow-x-auto w-full md:w-auto pb-2 md:pb-0 scrollbar-hide">
+      <div className="flex items-center gap-2 flex-wrap justify-center md:flex-nowrap md:justify-start overflow-x-auto w-full md:w-auto pb-2 md:pb-0 scrollbar-hide">
 
 
           {/* Network speeds */}
-          <div className="flex items-center gap-4 bg-[#1a1a1a] px-4 py-2 rounded-lg border border-gray-700 mx-2">
+          <div className="flex items-center gap-4 w-full justify-center md:w-auto bg-[#1a1a1a] px-4 py-2 rounded-lg border border-gray-700 mx-2">
               <div className="flex items-center gap-2">
                   <ArrowDown size={16} className="text-blue-400" />
                   <span className="text-sm font-medium">{downloadSpeed}</span>
@@ -239,10 +234,7 @@ export const Header: React.FC<HeaderProps> = ({ systemInfo, connectionStatus }) 
 
         {/* CPU Temperature badge with tooltip */}
         <div
-          ref={cpuRef}
-          className="cursor-pointer"
-          onMouseEnter={() => setShowCpuTooltip(true)}
-          onMouseLeave={() => setShowCpuTooltip(false)}
+          {...cpu.trigger} aria-label="Températures CPU" className="cursor-pointer shrink-0"
         >
           <StatusBadge
             icon={<Cpu size={16} />}
@@ -251,22 +243,19 @@ export const Header: React.FC<HeaderProps> = ({ systemInfo, connectionStatus }) 
           />
         </div>
         <Tooltip
-          show={showCpuTooltip}
+          show={cpu.visible}
           title="Températures CPU"
           items={cpuSensors}
           color="text-emerald-400"
           unit="°C"
-          parentRef={cpuRef}
+          parentRef={cpu.trigger.ref}
         />
 
         {/* HDD Temperature badge with tooltip */}
         {hddSensors.length > 0 && (
           <>
             <div
-              ref={hddRef}
-              className="cursor-pointer"
-              onMouseEnter={() => setShowHddTooltip(true)}
-              onMouseLeave={() => setShowHddTooltip(false)}
+              {...hdd.trigger} aria-label="Températures des disques" className="cursor-pointer shrink-0"
             >
               <StatusBadge
                 icon={<HardDrive size={16} />}
@@ -275,22 +264,19 @@ export const Header: React.FC<HeaderProps> = ({ systemInfo, connectionStatus }) 
               />
             </div>
             <Tooltip
-              show={showHddTooltip}
+              show={hdd.visible}
               title="Températures Disques"
               items={hddSensors}
               color="text-blue-400"
               unit="°C"
-              parentRef={hddRef}
+              parentRef={hdd.trigger.ref}
             />
           </>
         )}
 
         {/* Fan badge with tooltip */}
         <div
-          ref={fanRef}
-          className="cursor-pointer"
-          onMouseEnter={() => setShowFanTooltip(true)}
-          onMouseLeave={() => setShowFanTooltip(false)}
+          {...fan.trigger} aria-label="Ventilateurs" className="cursor-pointer shrink-0"
         >
           <StatusBadge
             icon={<Fan size={16} />}
@@ -299,12 +285,12 @@ export const Header: React.FC<HeaderProps> = ({ systemInfo, connectionStatus }) 
           />
         </div>
         <Tooltip
-          show={showFanTooltip}
+          show={fan.visible}
           title="Ventilateurs"
           items={fans}
           color="text-orange-400"
           unit=" T/min"
-          parentRef={fanRef}
+          parentRef={fan.trigger.ref}
         />
 
 

@@ -894,7 +894,7 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({ onBack }) => {
                               </div>
                               <span className="text-[10px] font-mono text-gray-500 whitespace-nowrap shrink-0">
                                 {quality
-                                  ? <span title={quality.title} className={quality.color}>{quality.label}</span>
+                                  ? <span title={quality.title} className={quality.color}>{quality.label}<span className="md:hidden"> · {dev.accessPoint?.signal} dBm</span></span>
                                   : dev.ip || ''}
                               </span>
                             </div>
