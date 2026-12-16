@@ -133,6 +133,21 @@ describe('isRepeaterHost detection', () => {
   });
 });
 
+describe('isRepeaterHost name heuristic', () => {
+  it('ignores third-party devices whose name contains "Repeater"', () => {
+    const zigbee = makeHost({
+      id: 'doorbell',
+      primary_name: 'Doorbell-Repeater-0A13',
+      host_type: 'other',
+      vendor_name: 'Lumi United Technology Co., Ltd',
+      l2ident: { id: '54:EF:44:00:00:01', type: 'mac_address' },
+    });
+    assert.equal(isRepeaterHost(zigbee, new Set(), new Set()), false);
+    assert.equal(isRepeaterHost({ ...zigbee, vendor_name: 'Freebox SAS' }, new Set(), new Set()), true);
+    assert.equal(isRepeaterHost({ ...zigbee, vendor_name: '' }, new Set(), new Set()), true);
+  });
+});
+
 describe('enrichHostsWithRepeaterTopology', () => {
   it('attaches Wi-Fi and Ethernet clients to the right repeater across multiple repeaters via /repeater/', () => {
     const repeaters: FreeboxRepeater[] = [
