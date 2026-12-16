@@ -129,6 +129,40 @@ describe('enrichHostsWithWifiBand', () => {
   });
 });
 
+describe('Wi-Fi client signal', () => {
+  const mac = 'AA:BB:CC:DD:EE:01';
+  const wifiStations = [{ mac, signal: -61 }];
+  for (const band of ['5g', undefined]) {
+    it(`fills a missing signal with ${band ?? 'no known band'}`, () => {
+      const host = makeHost({ id: 'phone', mac, access_point: {
+        connectivity_type: 'wifi', wifi_information: { band, signal: 0 },
+      } });
+      const [result] = enrichHostsWithWifiBand([host], { wifiStations });
+      assert.equal(result.access_point?.wifi_information?.signal, -61);
+      assert.equal(result.access_point?.wifi_information?.band, band);
+    });
+  }
+
+  it('uses the repeater client measurement and keeps a valid LAN reading', () => {
+    const host = makeHost({ id: 'tablet', mac, access_point: {
+      type: 'repeater', connectivity_type: 'wifi', wifi_information: { band: '5g' },
+    } });
+    const repeaterHosts = [makeHost({ id: 'client', mac, access_point: {
+      connectivity_type: 'wifi', wifi_information: { signal: -48 },
+    } })];
+    const read = () => enrichHostsWithWifiBand([host], { wifiStations, repeaterHosts })[0]
+      .access_point?.wifi_information?.signal;
+    assert.equal(read(), -48);
+    host.access_point!.wifi_information!.signal = -52;
+    assert.equal(read(), -52);
+  });
+
+  it('ignores stale station readings for Ethernet clients', () => {
+    const host = makeHost({ id: 'wired', mac, access_point: { connectivity_type: 'ethernet' } });
+    assert.equal(enrichHostsWithWifiBand([host], { wifiStations })[0].access_point?.wifi_information, undefined);
+  });
+});
+
 describe('countWifiDevicesByBand', () => {
   it('combines LAN host resolution, station bands, and BSS sta_count fallback while guarding is_main_bss and 6GHz support', () => {
     const aps: WifiApLike[] = [

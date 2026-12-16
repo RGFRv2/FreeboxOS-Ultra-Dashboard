@@ -45,6 +45,10 @@ export interface WifiStationWithBandLike {
   };
 }
 
+function validSignal(value?: number): number | undefined {
+  return Number.isFinite(value) && value >= -127 && value < 0 ? value : undefined;
+}
+
 const BAND_PRIORITY: Record<WifiBandKey, number> = {
   '2g4': 1,
   '5g': 2,
@@ -142,10 +146,7 @@ export function enrichHostsWithWifiBand<T extends RawLanHost>(
       (stationBssidMac
         ? repeaterFronthaulBandByBssid.get(stationBssidMac) ?? undefined
         : undefined);
-    const signal =
-      typeof station?.signal === 'number' && Number.isFinite(station.signal)
-        ? station.signal
-        : undefined;
+    const signal = validSignal(station?.signal);
 
     const existing = stationByMac.get(mac);
     if (!existing) {
@@ -174,7 +175,8 @@ export function enrichHostsWithWifiBand<T extends RawLanHost>(
     }
   }
 
-  // 5. Repeater host MAC -> Band key
+  // 5. Use the client measurement from the repeater, never its uplink signal.
+  const repeaterSignalByMac = new Map<string, number>();
   const repeaterHostBandByMac = new Map<string, WifiBandKey>();
   for (const repHost of sources.repeaterHosts ?? []) {
     const top = repHost as Record<string, unknown>;
@@ -182,7 +184,10 @@ export function enrichHostsWithWifiBand<T extends RawLanHost>(
       repHost?.l2ident?.id ||
         (typeof top?.mac === 'string' ? top.mac : undefined)
     );
-    if (!mac || repeaterHostBandByMac.has(mac)) continue;
+    if (!mac || repHost.active === false || repHost.reachable === false) continue;
+    const signal = validSignal(repHost.access_point?.wifi_information?.signal);
+    if (signal != null) repeaterSignalByMac.set(mac, signal);
+    if (repeaterHostBandByMac.has(mac)) continue;
     const bandKey = normalizeWifiBandKey(
       repHost?.access_point?.wifi_information?.band
     );
@@ -207,7 +212,7 @@ export function enrichHostsWithWifiBand<T extends RawLanHost>(
       const wifi = candidates.find(l => /^(wi-?fi|wlan|wireless)/i.test(l.type ?? ''));
       const wired = candidates.some(l => /^(eth|ethernet)$/i.test(l.type ?? ''));
       const signal = [wifi?.signal, wifi?.rssi, station?.signal, info?.signal]
-        .find(v => Number.isFinite(v) && v < 0 && v >= -127);
+        .map(validSignal).find(v => v != null);
       // A LAN bridge may be labelled Ethernet even when its radio is associated.
       const connection = wired && !wifi && live.length ? 'ethernet'
         : wifi || station || signal != null || info?.band || info?.bssid ? 'wifi'
@@ -230,16 +235,21 @@ export function enrichHostsWithWifiBand<T extends RawLanHost>(
     }
     const isWifiHost = host.access_point?.connectivity_type === 'wifi';
 
-    if (!isWifiHost && !stationEntry) {
+    const repeaterSignal = repeaterSignalByMac.get(mac);
+    if (host.access_point?.connectivity_type === 'ethernet' ||
+        (!isWifiHost && !stationEntry && repeaterSignal == null)) {
       return host;
     }
 
     const existingBand = normalizeWifiBandKey(
       host.access_point?.wifi_information?.band
     );
-    if (existingBand && isWifiHost) {
-      return host;
-    }
+    const currentAp = host.access_point;
+    const currentWifiInfo = currentAp?.wifi_information;
+    const signal = validSignal(currentWifiInfo?.signal) ??
+      (host.parent_id || currentAp?.type === 'repeater'
+        ? repeaterSignal ?? stationEntry?.signal
+        : stationEntry?.signal ?? repeaterSignal);
 
     const hostBssid = normalizeMac(
       host.access_point?.wifi_information?.bssid || host.access_point?.mac
@@ -252,12 +262,7 @@ export function enrichHostsWithWifiBand<T extends RawLanHost>(
       (hostBssid ? bssBandByBssid.get(hostBssid) : undefined) ??
       (hostBssid ? repeaterFronthaulBandByBssid.get(hostBssid) : undefined);
 
-    if (!resolvedBand) {
-      return host;
-    }
-
-    const currentAp = host.access_point;
-    const currentWifiInfo = currentAp?.wifi_information;
+    if (!resolvedBand && signal == null && currentWifiInfo?.signal == null) return host;
 
     return {
       ...host,
@@ -266,16 +271,12 @@ export function enrichHostsWithWifiBand<T extends RawLanHost>(
         connectivity_type: currentAp?.connectivity_type || 'wifi',
         wifi_information: {
           ...currentWifiInfo,
-          band: bandKeyToRawBand(resolvedBand),
+          band: existingBand || !resolvedBand ? currentWifiInfo?.band : bandKeyToRawBand(resolvedBand),
+          signal,
           ...(currentWifiInfo?.bssid
             ? {}
             : stationEntry?.bssid
               ? { bssid: stationEntry.bssid }
-              : {}),
-          ...(currentWifiInfo?.signal !== undefined
-            ? {}
-            : stationEntry?.signal !== undefined
-              ? { signal: stationEntry.signal }
               : {}),
         },
       },

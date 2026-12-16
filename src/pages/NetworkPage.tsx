@@ -357,6 +357,8 @@ const DeviceNode: React.FC<{
   const speedUp = device.active ? formatSpeed(rawUp) : '0 b/s';
   const cardHeight = isRepeaterNode ? REPEATER_CARD_HEIGHT : CARD_HEIGHT;
   const bandLabel = device.connection === 'wifi' ? formatBandBadge(device.accessPoint?.band) : null;
+  const signal = device.active && device.connection === 'wifi' ? device.accessPoint?.signal : undefined;
+  const signalLabel = signal != null && signal >= -127 && signal < 0 ? `${signal} dBm` : null;
   const formattedMac = device.mac ? device.mac.toUpperCase() : null;
 
   const tooltip = [
@@ -365,7 +367,7 @@ const DeviceNode: React.FC<{
     formattedMac,
     parentName ? `Connecté via ${parentName}` : undefined,
     bandLabel ? `Bande ${bandLabel}` : undefined,
-    device.accessPoint?.signal != null ? `Signal ${device.accessPoint.signal} dBm` : undefined,
+    signalLabel ? `Signal ${signalLabel}` : undefined,
   ]
     .filter(Boolean)
     .join(' • ');
@@ -438,8 +440,15 @@ const DeviceNode: React.FC<{
             {device.isRepeater && <>{repeaterLink(device)} · </>}{childCount} appareil{childCount > 1 ? 's' : ''}
           </span>
         )}
-        {device.ip && (
-          <span className="text-[9px] text-gray-500 font-mono leading-tight">{device.ip}</span>
+        {(device.ip || (!device.isRepeater && signalLabel)) && (
+          <div className="flex items-center gap-1 text-[9px] leading-tight whitespace-nowrap">
+            {device.ip && <span className="text-gray-500 font-mono">{device.ip}</span>}
+            {!device.isRepeater && signalLabel && (
+              <span className="rounded bg-blue-500/15 px-1 text-blue-300 font-medium tabular-nums">
+                {signalLabel}
+              </span>
+            )}
+          </div>
         )}
         {formattedMac && (
           <span className="text-[8.5px] text-gray-500/80 font-mono leading-tight tracking-tight whitespace-nowrap">
