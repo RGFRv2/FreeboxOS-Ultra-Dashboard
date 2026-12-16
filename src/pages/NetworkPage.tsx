@@ -14,6 +14,7 @@ import {
 import { useLanStore } from '../stores/lanStore';
 import { useConnectionStore } from '../stores/connectionStore';
 import { useCapabilitiesStore } from '../stores/capabilitiesStore';
+import { usePolling } from '../hooks/usePolling';
 import { DeviceTypeIcon } from '../components/ui/DeviceTypeIcon';
 import { formatSpeed } from '../utils/constants';
 import {
@@ -321,6 +322,8 @@ const FlowLine: React.FC<{
 const DeviceNode: React.FC<{
   node: PositionedNode;
   parentName?: string;
+  displayRateDown?: number;
+  displayRateUp?: number;
   isHighlighted: boolean;
   isDimmed: boolean;
   isSelected: boolean;
@@ -330,6 +333,8 @@ const DeviceNode: React.FC<{
 }> = ({
   node,
   parentName,
+  displayRateDown,
+  displayRateUp,
   isHighlighted,
   isDimmed,
   isSelected,
@@ -338,8 +343,14 @@ const DeviceNode: React.FC<{
   onSelect,
 }) => {
   const { device, x, y, isRepeaterNode, childCount } = node;
-  const speedDown = device.active ? formatSpeed(device.speedDown * 1_000_000 / 8) : '0 bps';
-  const speedUp = device.active ? formatSpeed(device.speedUp * 1_000_000 / 8) : '0 bps';
+  const rawDown = device.active
+    ? (displayRateDown ?? device.rateDown ?? (device.speedDown * 1_000_000) / 8)
+    : 0;
+  const rawUp = device.active
+    ? (displayRateUp ?? device.rateUp ?? (device.speedUp * 1_000_000) / 8)
+    : 0;
+  const speedDown = device.active ? formatSpeed(rawDown) : '0 b/s';
+  const speedUp = device.active ? formatSpeed(rawUp) : '0 b/s';
   const cardHeight = isRepeaterNode ? REPEATER_CARD_HEIGHT : CARD_HEIGHT;
   const bandLabel = device.connection === 'wifi' ? formatBandBadge(device.accessPoint?.band) : null;
 
@@ -427,10 +438,26 @@ const DeviceNode: React.FC<{
               {bandLabel}
             </span>
           )}
-          <span className={device.active ? 'text-gray-400' : 'text-gray-600'}>
+          <span
+            className={`whitespace-nowrap tabular-nums ${
+              rawDown > 0
+                ? 'text-blue-400 font-medium'
+                : device.active
+                  ? 'text-gray-500'
+                  : 'text-gray-600'
+            }`}
+          >
             ↓ {speedDown}
           </span>
-          <span className={device.active ? 'text-gray-400' : 'text-gray-600'}>
+          <span
+            className={`whitespace-nowrap tabular-nums ${
+              rawUp > 0
+                ? 'text-emerald-400 font-medium'
+                : device.active
+                  ? 'text-gray-500'
+                  : 'text-gray-600'
+            }`}
+          >
             ↑ {speedUp}
           </span>
         </div>
@@ -530,7 +557,7 @@ const IspNode: React.FC<{ x: number; y: number; dimmed?: boolean }> = ({ x, y, d
 
 // ──── Main page ────
 export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
-  const { devices, fetchDevices } = useLanStore();
+  const { devices, isRefreshing, fetchDevices } = useLanStore();
   const { status } = useConnectionStore();
   const { capabilities } = useCapabilitiesStore();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -608,10 +635,12 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
     return () => el.removeEventListener('wheel', prevent);
   }, []);
 
-  // Fetch devices on mount
-  useEffect(() => {
-    fetchDevices();
-  }, [fetchDevices]);
+  // Live polling every 3s while viewing the network topology graph
+  usePolling(fetchDevices, {
+    enabled: true,
+    interval: 3000,
+    immediate: true,
+  });
 
   const modelName = capabilities?.modelName || 'Freebox';
 
@@ -762,6 +791,41 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
     [devices]
   );
 
+  const repeaterAggRatesById = useMemo(() => {
+    const childrenByParent = new Map<string, Device[]>();
+    for (const dev of devices) {
+      if (!dev.parentId) continue;
+      const list = childrenByParent.get(dev.parentId) ?? [];
+      list.push(dev);
+      childrenByParent.set(dev.parentId, list);
+    }
+
+    const agg = new Map<string, { down: number; up: number }>();
+    for (const dev of devices) {
+      if (!dev.isRepeater) continue;
+      let down = 0;
+      let up = 0;
+      const visited = new Set<string>([dev.id]);
+      const queue: Device[] = [...(childrenByParent.get(dev.id) ?? [])];
+      while (queue.length > 0) {
+        const child = queue.shift()!;
+        if (visited.has(child.id)) continue;
+        visited.add(child.id);
+        if (child.active) {
+          down += child.rateDown ?? (child.speedDown * 1_000_000) / 8;
+          up += child.rateUp ?? (child.speedUp * 1_000_000) / 8;
+        }
+        for (const grandChild of childrenByParent.get(child.id) ?? []) {
+          if (!visited.has(grandChild.id)) {
+            queue.push(grandChild);
+          }
+        }
+      }
+      agg.set(dev.id, { down, up });
+    }
+    return agg;
+  }, [devices]);
+
   const handleToggleSelect = useCallback((id: string) => {
     setSelectedId((prev) => (prev === id ? null : id));
   }, []);
@@ -812,6 +876,10 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] text-gray-500 px-2 py-1 rounded-lg bg-[#121212] border border-gray-800/80">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              Auto 3s
+            </span>
             <button
               onClick={() => setFilter(f => f === 'all' ? 'active' : 'all')}
               className={`text-xs px-3 py-1.5 rounded-lg border transition-colors ${
@@ -827,7 +895,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
               className="p-2 hover:bg-gray-800 rounded-lg transition-colors text-gray-400 hover:text-white"
               title="Rafraîchir"
             >
-              <RefreshCw size={16} />
+              <RefreshCw size={16} className={isRefreshing ? 'animate-spin text-blue-400' : ''} />
             </button>
           </div>
         </div>
@@ -979,11 +1047,16 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
             const isHighlighted = Boolean(activeFocusId && highlightedNodeIds.has(node.device.id));
             const isDimmed = Boolean(activeFocusId && !isHighlighted);
             const parentName = node.parentId !== 'hub' ? deviceNameById.get(node.parentId) : undefined;
+            const ownDown = node.device.rateDown ?? (node.device.speedDown * 1_000_000) / 8;
+            const ownUp = node.device.rateUp ?? (node.device.speedUp * 1_000_000) / 8;
+            const agg = node.isRepeaterNode ? repeaterAggRatesById.get(node.device.id) : undefined;
             return (
               <DeviceNode
                 key={node.device.id}
                 node={node}
                 parentName={parentName}
+                displayRateDown={node.isRepeaterNode ? Math.max(ownDown, agg?.down ?? 0) : undefined}
+                displayRateUp={node.isRepeaterNode ? Math.max(ownUp, agg?.up ?? 0) : undefined}
                 isHighlighted={isHighlighted}
                 isDimmed={isDimmed}
                 isSelected={selectedId === node.device.id}
