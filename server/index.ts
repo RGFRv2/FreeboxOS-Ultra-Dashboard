@@ -6,6 +6,8 @@ import http from 'http';
 import { fileURLToPath } from 'url';
 import { config } from './config.js';
 import { errorHandler } from './middleware/errorHandler.js';
+import { FreeboxApiService } from './services/freeboxApi.js';
+import { requireDashboardAuth, dashboardAuthRouter, setProxyTrust } from './middleware/dashboardAuth.js';
 import { connectionWebSocket } from './services/connectionWebSocket.js';
 import { freeboxNativeWebSocket } from './services/freeboxNativeWebSocket.js';
 
@@ -33,23 +35,99 @@ import dhcpRoutes from './routes/dhcp.js';
 
 const app = express();
 
-// Middleware
-// In production (Docker), allow all origins since frontend is served from same server
-// In development, restrict to known dev ports
-const corsOrigin = process.env.NODE_ENV === 'production'
-  ? true  // Allow all origins in production (frontend served from same origin)
-  : ['http://localhost:3000', 'http://localhost:5173'];
-app.use(cors({
-  origin: corsOrigin,
-  credentials: true
-}));
-app.use(express.json({ limit: '10mb' }));
+// Trust X-Forwarded-* only when explicitly behind a reverse proxy
+// TRUST_PROXY accepts what Express does: "true", a hop count ("1"), or a
+// comma-separated list of proxy addresses/subnets ("loopback", "10.0.0.0/8").
+const trustProxy = process.env.TRUST_PROXY?.trim();
+if (trustProxy) {
+  app.set(
+    'trust proxy',
+    trustProxy === 'true' ? true : /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy
+  );
+}
+setProxyTrust(app.get('trust proxy fn'));
+app.disable('x-powered-by');
+
+// SECURITY: the frontend is served from the same origin in production, so no
+// CORS is needed there. Upstream used `origin: true` (reflect any origin with
+// credentials), which let any website read the API. Dev keeps the Vite ports.
+if (process.env.NODE_ENV !== 'production') {
+  app.use(cors({
+    origin: ['http://localhost:3000', 'http://localhost:5173'],
+    credentials: true
+  }));
+}
+
+// Freebox origins allowed for images (TV channel logos are served by the box).
+// Same list as the base URLs accepted by setBaseUrl, FREEBOX_ALLOWED_URLS included.
+const freeboxImgSources = Array.from(new Set(
+  Array.from(FreeboxApiService.allowedBaseUrls()).flatMap((u) => {
+    try {
+      return [new URL(u).origin];
+    } catch {
+      console.warn('[Config] Ignoring invalid Freebox URL in the allowlist');
+      return [];
+    }
+  })
+)).join(' ');
+
+// Security headers
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader(
+    'Content-Security-Policy',
+    [
+      "default-src 'self'",
+      "script-src 'self'",
+      "style-src 'self' 'unsafe-inline'",
+      `img-src 'self' data: blob: https://img.logo.dev https://cdn.jsdelivr.net ${freeboxImgSources}`,
+      "connect-src 'self' ws: wss:",
+      "media-src 'self' blob:",
+      "font-src 'self' data:",
+      "frame-ancestors 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+      "object-src 'none'"
+    ].join('; ')
+  );
+  next();
+});
 
 // Request logging
 app.use((req, _res, next) => {
   console.log(`[${new Date().toISOString()}] ${req.method} ${req.path}`);
   next();
 });
+
+// SECURITY: every /api route requires a dashboard session (except health + login).
+// It runs BEFORE body parsing, so unauthenticated clients cannot make the server
+// parse (or decompress) large JSON bodies.
+app.use('/api', requireDashboardAuth);
+
+// SECURITY: Express decodes route params, and several routes concatenate them
+// into Freebox endpoints. An encoded "?" or "#" in the path ("/share/x%3Fa=b")
+// would become a query string or fragment on the Freebox request. No legitimate
+// route needs them (encoded "/" is still allowed: base64 file paths use it).
+app.use('/api', (req, res, next) => {
+  const rawPath = req.originalUrl.split('?')[0];
+  if (/%(3f|23)/i.test(rawPath)) {
+    return res.status(400).json({
+      success: false,
+      error: { code: 'INVALID_PARAM', message: 'Invalid parameter in request path' }
+    });
+  }
+  next();
+});
+
+// Body parsing: torrent uploads (base64, max 5 MB file) and bulk file operations
+// (copy/move/delete of large selections) need a large limit
+app.use(['/api/downloads', '/api/fs'], express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '1mb' }));
+
+app.use('/api/dashboard-auth', dashboardAuthRouter);
 
 // API Routes
 app.use('/api/auth', authRoutes);
@@ -108,7 +186,9 @@ connectionWebSocket.init(server);
 
 // Start server
 const port = config.port;
-const host = '0.0.0.0'; // Bind to all interfaces for Docker compatibility
+// Bind to all interfaces by default (needed inside Docker); set HOST=127.0.0.1
+// when running directly on a machine to keep the dashboard local-only.
+const host = process.env.HOST || '0.0.0.0';
 server.listen(port, host, () => {
   console.log(`
 ╔═══════════════════════════════════════════════════════════╗

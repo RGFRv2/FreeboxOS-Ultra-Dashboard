@@ -179,8 +179,8 @@ export interface LanInterface {
 
 export interface LanHostAccessPoint {
   mac: string;
-  type: 'gateway' | 'repeater';
-  uid: string;
+  type?: 'gateway' | 'repeater' | string;
+  uid?: string;
   connectivity_type: 'wifi' | 'ethernet';
   rx_bytes: number;
   tx_bytes: number;
@@ -207,7 +207,9 @@ export interface LanHostAccessPoint {
 export interface LanHost {
   id: string;
   primary_name: string;
+  default_name?: string;
   host_type: string;
+  model?: string;
   primary_name_manual: boolean;
   l2ident: {
     id: string;
@@ -231,6 +233,11 @@ export interface LanHost {
   }[];
   interface?: string;
   access_point?: LanHostAccessPoint;
+  is_repeater?: boolean;
+  repeater_id?: number;
+  parent_id?: string;
+  rate_down?: number; // exact bytes/s (Freebox -> host, client download)
+  rate_up?: number;   // exact bytes/s (host -> Freebox, client upload)
 }
 
 // Download types

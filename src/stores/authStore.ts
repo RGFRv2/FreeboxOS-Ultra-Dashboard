@@ -22,7 +22,7 @@ interface AuthState {
   checkRegistrationStatus: () => Promise<void>;
   login: () => Promise<void>;
   logout: () => Promise<void>;
-  setFreeboxUrl: (url: string) => Promise<void>;
+  setFreeboxUrl: (url: string) => Promise<boolean>;
   clearError: () => void;
   refreshPermissions: () => Promise<void>;
   updatePermissionFromError: (missingRight: string) => void;
@@ -40,7 +40,8 @@ const STORAGE_KEY_FREEBOX_URL = 'freebox_dashboard_url';
 const getSavedFreeboxUrl = (): string => {
   try {
     const saved = localStorage.getItem(STORAGE_KEY_FREEBOX_URL);
-    return saved || 'https://mafreebox.freebox.fr';
+    // The server only accepts HTTPS Freebox URLs: upgrade URLs saved by older versions
+    return saved ? saved.replace(/^http:\/\//i, 'https://') : 'https://mafreebox.freebox.fr';
   } catch {
     return 'https://mafreebox.freebox.fr';
   }
@@ -191,9 +192,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         set({ freeboxUrl: url });
         // Save to localStorage for next session
         saveFreeboxUrl(url);
+        return true;
       }
+      // The server refused the URL (not in the allowlist): stop here, so that
+      // login/register do not silently run against the previous Freebox
+      set({ error: response.error?.message || 'URL Freebox refusée par le serveur' });
+      return false;
     } catch {
       set({ error: 'Failed to set Freebox URL' });
+      return false;
     }
   },
 

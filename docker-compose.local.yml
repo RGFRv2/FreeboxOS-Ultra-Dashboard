@@ -33,16 +33,45 @@ services:
         - VITE_LOGO_DEV_TOKEN=${VITE_LOGO_DEV_TOKEN:-}
     container_name: freebox-dashboard-local
     ports:
-      - "${DASHBOARD_PORT:-7505}:3000"
+      - "${DASHBOARD_BIND:-0.0.0.0}:${DASHBOARD_PORT:-7505}:3000"
     environment:
       - NODE_ENV=production
       - PORT=3000
       - FREEBOX_HOST=${FREEBOX_HOST:-mafreebox.freebox.fr}
+      - DASHBOARD_PASSWORD=${DASHBOARD_PASSWORD:-}
+      # Set only behind an HTTPS reverse proxy (true, hop count, or proxy subnet)
+      - TRUST_PROXY=${TRUST_PROXY:-}
+      # Extra Freebox base URLs accepted by the login modal (comma-separated)
+      - FREEBOX_ALLOWED_URLS=${FREEBOX_ALLOWED_URLS:-}
+      # Leave empty: "false" disables Freebox certificate verification (insecure)
+      - FREEBOX_TLS_VERIFY=${FREEBOX_TLS_VERIFY:-}
       - FREEBOX_TOKEN_FILE=/app/data/freebox_token.json
     volumes:
       # Persistent storage for Freebox authentication token
       - freebox_dashboard_data:/app/data
     restart: unless-stopped
+    # Container hardening: read-only root filesystem (only /app/data and /tmp
+    # are writable), no Linux capabilities (ping works through unprivileged
+    # ICMP sockets), no privilege escalation.
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+    # Resource limits, measured with docker stats: ~25 MiB idle, ~30 MiB under
+    # load, ~11 processes. The margin covers large networks and Freebox polling.
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 256M
+          pids: 64
+        reservations:
+          memory: 32M
+
     # Health check (use 127.0.0.1 instead of localhost to avoid IPv6 issues)
     healthcheck:
       test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:3000/api/health"]
@@ -50,15 +79,6 @@ services:
       timeout: 10s
       retries: 3
       start_period: 40s
-    # Uncomment to limit resources (optional)
-    # deploy:
-    #   resources:
-    #     limits:
-    #       cpus: '1'
-    #       memory: 512M
-    #     reservations:
-    #       cpus: '0.5'
-    #       memory: 256M
 
   # ===========================================
   # MCP Server (optional) — Claude AI integration

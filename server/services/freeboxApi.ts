@@ -2,10 +2,9 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import {config, API_ENDPOINTS} from '../config.js';
-
-// Freebox uses self-signed certificates, so we need to disable TLS verification
-// This is safe since we're only communicating with the local Freebox
-process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+// SECURITY: Freebox requests verify the box certificate against the Freebox
+// root CAs (see freeboxTls.ts) instead of disabling TLS checks process-wide.
+import {freeboxHttp, isSecureFreeboxUrl} from './freeboxTls.js';
 
 interface TokenData {
     appToken: string;
@@ -34,7 +33,11 @@ interface VersionInfo {
     uid?: string;
 }
 
-class FreeboxApiService {
+// Channel logos: logo_url values returned by /tv/channels all live under this path.
+export const TV_LOGO_PATH = '/api/latest/tv/img/channels/logos68x60';
+const TV_LOGO_MAX_BYTES = 256 * 1024;
+
+export class FreeboxApiService {
     private baseUrl: string;
     private appToken: string | null = null;
     private sessionToken: string | null = null;
@@ -43,13 +46,39 @@ class FreeboxApiService {
     private versionInfo: VersionInfo | null = null;
 
     constructor() {
-        this.baseUrl = config.freebox.url;
+        this.baseUrl = config.freebox.url.trim().replace(/\/+$/, '');
+        if (!isSecureFreeboxUrl(this.baseUrl)) {
+            console.error('[FreeboxAPI] FREEBOX_URL must use https:// (requests to it will be refused)');
+        }
         this.loadToken();
     }
 
     // Set the base URL (for switching between mafreebox.freebox.fr and local IP)
-    setBaseUrl(url: string) {
-        this.baseUrl = url;
+    // SECURITY: only allow known Freebox endpoints. Upstream accepted any URL from
+    // the client, which made the server send its X-Fbx-App-Auth session token
+    // (and login HMACs) to an attacker-controlled host, and enabled SSRF.
+    // Extra hosts can be allowed with FREEBOX_ALLOWED_URLS (comma-separated).
+    static allowedBaseUrls(): Set<string> {
+        const norm = (u: string) => u.trim().replace(/\/+$/, '').toLowerCase();
+        const list = [
+            'https://mafreebox.freebox.fr',
+            config.freebox.url,
+            `https://${config.freebox.localIp}`, // "IP locale" option of the login modal (HTTPS only)
+            ...(process.env.FREEBOX_ALLOWED_URLS || '').split(',').filter(Boolean)
+        ];
+        // HTTPS only while certificate verification is on (see isSecureFreeboxUrl)
+        return new Set(list.map(norm).filter(isSecureFreeboxUrl));
+    }
+
+    setBaseUrl(url: unknown): boolean {
+        if (typeof url !== 'string') return false;
+        const normalized = url.trim().replace(/\/+$/, '').toLowerCase();
+        if (!FreeboxApiService.allowedBaseUrls().has(normalized)) {
+            console.warn('[FreeboxAPI] Refused non-allowlisted base URL');
+            return false;
+        }
+        this.baseUrl = normalized;
+        return true;
     }
 
     // Get current base URL
@@ -76,6 +105,12 @@ class FreeboxApiService {
             try {
                 const data = JSON.parse(fs.readFileSync(tokenPath, 'utf-8')) as TokenData;
                 this.appToken = data.appToken;
+                // SECURITY: tokens written by older versions may be world-readable
+                try {
+                    if ((fs.statSync(tokenPath).mode & 0o077) !== 0) fs.chmodSync(tokenPath, 0o600);
+                } catch {
+                    console.warn('[FreeboxAPI] Could not restrict token file permissions to 0600');
+                }
                 console.log('[FreeboxAPI] Loaded app_token from file');
             } catch {
                 console.log('[FreeboxAPI] Failed to load token file');
@@ -93,7 +128,9 @@ class FreeboxApiService {
         if (!fs.existsSync(tokenDir)) {
             fs.mkdirSync(tokenDir, {recursive: true});
         }
-        fs.writeFileSync(tokenPath, JSON.stringify({appToken}, null, 2), 'utf-8');
+        // SECURITY: the app token grants the admin rights given to the app: owner-only
+        fs.writeFileSync(tokenPath, JSON.stringify({appToken}, null, 2), { encoding: 'utf-8', mode: 0o600 });
+        try { fs.chmodSync(tokenPath, 0o600); } catch { /* best effort for files created by older versions */ }
         this.appToken = appToken;
         console.log(`[FreeboxAPI] Saved app_token to ${tokenPath}`);
     }
@@ -116,6 +153,20 @@ class FreeboxApiService {
     private buildUrl(endpoint: string, apiVersion = config.freebox.apiVersion): string {
         // All endpoints use v15 now (the latest API version)
         // WiFi was previously v2 but is now supported in v15
+        // SECURITY: route params (ids, share tokens, paths) are concatenated into
+        // endpoints. Express decodes %2F in req.params, and fetch() normalises
+        // "../", so "DELETE /api/fs/share/..%2Fvm%2F1" used to hit /vm/1.
+        // Reject any dot-segment, fragment or encoded query (%3F) in the path part of the endpoint.
+        const pathPart = endpoint.split('?')[0];
+        let decoded = pathPart;
+        try {
+            decoded = decodeURIComponent(pathPart);
+        } catch {
+            throw Object.assign(new Error('Invalid endpoint'), { statusCode: 400, code: 'INVALID_PARAM' });
+        }
+        if (/(^|[\/\\])\.{1,2}([\/\\]|$)/.test(decoded) || decoded.includes('#') || decoded.includes('?') || decoded.includes('\\')) {
+            throw Object.assign(new Error('Invalid parameter in request path'), { statusCode: 400, code: 'INVALID_PARAM' });
+        }
         return `${this.baseUrl}/api/${apiVersion}${endpoint}`;
     }
 
@@ -124,7 +175,8 @@ class FreeboxApiService {
         method: string,
         endpoint: string,
         body?: unknown,
-        authenticated = true
+        authenticated = true,
+        silent = false
     ): Promise<FreeboxApiResponse<T>> {
         const url = this.buildUrl(endpoint);
         const headers: Record<string, string> = {
@@ -145,14 +197,16 @@ class FreeboxApiService {
             const controller = new AbortController();
             const timeout = setTimeout(() => controller.abort(), config.freebox.requestTimeout);
 
-            const response = await fetch(url, {...options, signal: controller.signal});
+            const response = await freeboxHttp.fetch(url, {...options, signal: controller.signal});
             clearTimeout(timeout);
 
             // Check if response is JSON
             const contentType = response.headers.get('content-type');
             if (!contentType || !contentType.includes('application/json')) {
                 const text = await response.text();
-                console.error(`[FreeboxAPI] Non-JSON response: ${method} ${url}`, text.substring(0, 200));
+                if (!silent) {
+                    console.error(`[FreeboxAPI] Non-JSON response: ${method} ${url}`, text.substring(0, 200));
+                }
                 return {
                     success: false,
                     error_code: 'invalid_response',
@@ -163,7 +217,9 @@ class FreeboxApiService {
             const data = await response.json() as FreeboxApiResponse<T>;
             return data;
         } catch (error) {
-            console.error(`[FreeboxAPI] Request failed: ${method} ${url}`, error);
+            if (!silent) {
+                console.error(`[FreeboxAPI] Request failed: ${method} ${url}`, error);
+            }
             // Return error response instead of throwing
             return {
                 success: false,
@@ -340,7 +396,7 @@ class FreeboxApiService {
         try {
             const controller = new AbortController();
             const timeout = setTimeout(() => controller.abort(), config.freebox.requestTimeout);
-            const response = await fetch(url, {signal: controller.signal});
+            const response = await freeboxHttp.fetch(url, {signal: controller.signal});
             clearTimeout(timeout);
             const data = await response.json();
             // Cache version info for later use
@@ -552,6 +608,18 @@ class FreeboxApiService {
         return this.request('POST', `${API_ENDPOINTS.LAN_WOL}${interfaceName}/`, {mac, password});
     }
 
+    async getRepeaters(): Promise<FreeboxApiResponse> {
+        return this.request('GET', API_ENDPOINTS.REPEATER, undefined, true, true);
+    }
+
+    async rebootRepeater(id: number): Promise<FreeboxApiResponse> {
+        return this.request('POST', `${API_ENDPOINTS.REPEATER}${id}/reboot`, {});
+    }
+
+    async getRepeaterHosts(repeaterId: number): Promise<FreeboxApiResponse> {
+        return this.request('GET', `${API_ENDPOINTS.REPEATER}${repeaterId}/host`, undefined, true, true);
+    }
+
     // ==================== DHCP ====================
 
     async getDhcpConfig(): Promise<FreeboxApiResponse> {
@@ -657,7 +725,7 @@ class FreeboxApiService {
             const controller = new AbortController();
             const timeout = setTimeout(() => controller.abort(), config.freebox.requestTimeout);
 
-            const response = await fetch(url, {
+            const response = await freeboxHttp.fetch(url, {
                 method: 'POST',
                 headers,
                 body: params.toString(),
@@ -676,7 +744,7 @@ class FreeboxApiService {
     async addDownloadFromFile(fileBuffer: Buffer, filename: string, downloadDir?: string): Promise<FreeboxApiResponse> {
         // The Freebox API requires multipart/form-data for file uploads
         // We'll build the multipart body manually since form-data + fetch has issues
-        const boundary = '----FreeboxFormBoundary' + Math.random().toString(36).substring(2);
+        const boundary = '----FreeboxFormBoundary' + crypto.randomBytes(16).toString('hex');
 
         let body = '';
 
@@ -714,10 +782,9 @@ class FreeboxApiService {
         }
 
         console.log('[FreeboxAPI] addDownloadFromFile URL:', url);
-        console.log('[FreeboxAPI] addDownloadFromFile headers:', headers);
 
         try {
-            const response = await fetch(url, {
+            const response = await freeboxHttp.fetch(url, {
                 method: 'POST',
                 headers,
                 body: fullBody
@@ -851,6 +918,39 @@ class FreeboxApiService {
     }
 
     // ==================== TV / PVR ====================
+
+    // Fetch a channel logo from the box (served same-origin by /api/tv/logo/:file,
+    // so the browser neither needs the box origin in its CSP nor has to trust
+    // the Freebox certificate). `file` is validated by the route.
+    async getChannelLogo(file: string): Promise<{contentType: string; body: Buffer} | null> {
+        const url = `${this.baseUrl}${TV_LOGO_PATH}/${encodeURIComponent(file)}`;
+        try {
+            const response = await freeboxHttp.fetch(url, {signal: AbortSignal.timeout(config.freebox.requestTimeout)});
+            const contentType = response.headers.get('content-type') || '';
+            const declared = Number(response.headers.get('content-length') || 0);
+            if (!response.ok || !contentType.startsWith('image/') || declared > TV_LOGO_MAX_BYTES || !response.body) {
+                await response.body?.cancel();
+                return null;
+            }
+            // Read at most TV_LOGO_MAX_BYTES, whatever Content-Length said
+            const chunks: Uint8Array[] = [];
+            let size = 0;
+            const reader = response.body.getReader();
+            for (;;) {
+                const {done, value} = await reader.read();
+                if (done) break;
+                size += value.byteLength;
+                if (size > TV_LOGO_MAX_BYTES) {
+                    await reader.cancel();
+                    return null;
+                }
+                chunks.push(value);
+            }
+            return {contentType, body: Buffer.concat(chunks)};
+        } catch {
+            return null;
+        }
+    }
 
     async getTvChannels(): Promise<FreeboxApiResponse> {
         return this.request('GET', API_ENDPOINTS.TV_CHANNELS);
@@ -1089,6 +1189,10 @@ class FreeboxApiService {
 
     async getSwitchPorts(): Promise<FreeboxApiResponse> {
         return this.request('GET', API_ENDPOINTS.SWITCH_PORT);
+    }
+
+    async getSwitchPortStats(portId: number): Promise<FreeboxApiResponse> {
+        return this.request('GET', `${API_ENDPOINTS.SWITCH_PORT}${portId}/stats`);
     }
 
     // ==================== LCD ====================

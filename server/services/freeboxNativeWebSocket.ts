@@ -1,6 +1,7 @@
 import WebSocket from 'ws';
 import { freeboxApi } from './freeboxApi.js';
 import { connectionWebSocket } from './connectionWebSocket.js';
+import { freeboxTlsOptions } from './freeboxTls.js';
 
 // Freebox native WebSocket events (API v8+)
 type FreeboxEvent =
@@ -20,6 +21,8 @@ interface FreeboxNotification {
   source?: string;
   event?: string;
   result?: unknown;
+  error_code?: string;
+  msg?: string;
 }
 
 // LAN host event data structure
@@ -57,6 +60,9 @@ interface VmDiskTaskData {
 
 class FreeboxNativeWebSocketService {
   private ws: WebSocket | null = null;
+  // Boxes without VM support (e.g. Freebox Pop) reject the whole registration
+  // when it includes VM events, then close the socket: fall back to LAN events.
+  private registerVmEvents = true;
   private reconnectTimeout: NodeJS.Timeout | null = null;
   private isConnecting: boolean = false;
   private shouldReconnect: boolean = false;
@@ -121,7 +127,8 @@ class FreeboxNativeWebSocketService {
         headers: {
           'X-Fbx-App-Auth': sessionToken || ''
         },
-        rejectUnauthorized: false // Freebox uses self-signed certificates
+        // SECURITY: verify the box certificate against the Freebox root CAs
+        ...freeboxTlsOptions
       });
 
       this.ws.on('open', () => {
@@ -166,8 +173,7 @@ class FreeboxNativeWebSocketService {
       events: [
         'lan_host_l3addr_reachable',
         'lan_host_l3addr_unreachable',
-        'vm_state_changed',
-        'vm_disk_task_done'
+        ...(this.registerVmEvents ? (['vm_state_changed', 'vm_disk_task_done'] as const) : [])
       ]
     };
 
@@ -185,8 +191,12 @@ class FreeboxNativeWebSocketService {
       if (message.action === 'register') {
         if (message.success) {
           console.log('[FBX-WS] Successfully registered for events');
+        } else if (this.registerVmEvents) {
+          console.warn(`[FBX-WS] Event registration refused (${message.error_code || message.msg || 'unknown'}), retrying without VM events`);
+          this.registerVmEvents = false;
+          this.registerEvents();
         } else {
-          console.error('[FBX-WS] Failed to register for events');
+          console.error(`[FBX-WS] Failed to register for events (${message.error_code || message.msg || 'unknown'})`);
         }
         return;
       }
