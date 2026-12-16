@@ -162,7 +162,8 @@ const LogoImage: React.FC<{
     <img
       src={url}
       alt={`${alt} logo in PNG format`}
-      className={`${size} object-contain rounded-sm`}
+      className={`${size} object-contain rounded-sm select-none pointer-events-none`}
+      draggable={false}
       onError={() => setFailed(true)}
       loading="lazy"
     />
@@ -537,7 +538,8 @@ const FreeboxHub: React.FC<{
             <img
               src={iconSrc}
               alt={`${modelName} icon`}
-              className="w-11 h-11 object-contain"
+              className="w-11 h-11 object-contain select-none pointer-events-none"
+              draggable={false}
               onError={() => setImgFailed(true)}
             />
           )}
@@ -574,7 +576,8 @@ const IspNode: React.FC<{ x: number; y: number; dimmed?: boolean }> = ({ x, y, d
             <img
               src={url}
               alt="Free ISP logo in PNG format"
-              className="w-9 h-9 object-contain"
+              className="w-9 h-9 object-contain select-none pointer-events-none"
+              draggable={false}
               onError={() => setImgFailed(true)}
             />
           )}
@@ -941,12 +944,18 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
       {/* Network topology canvas — pannable & zoomable */}
       <div
         ref={containerRef}
-        className="relative w-full overflow-hidden"
+        className="relative w-full overflow-hidden select-none"
         style={{
           height: 'calc(100vh - 130px)',
           cursor: isPanning ? 'grabbing' : 'grab',
           touchAction: 'none',
+          userSelect: 'none',
+          WebkitUserSelect: 'none',
         }}
+        onMouseDown={(e) => {
+          if (e.button === 0) e.preventDefault();
+        }}
+        onDragStart={(e) => e.preventDefault()}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
@@ -964,6 +973,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
           height={layout.height}
           viewBox={`0 0 ${layout.width} ${layout.height}`}
           overflow="visible"
+          className="select-none"
           style={{
             width: layout.width,
             height: layout.height,
@@ -1028,6 +1038,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
                   fill="#c4b5fd"
                   fontSize={11}
                   fontWeight={600}
+                  className="select-none"
                 >
                   via {group.repeaterName} ({group.clientCount})
                 </text>
@@ -1109,6 +1120,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
         {/* Zoom controls (bottom-right, above legend) */}
         <div
           className="absolute bottom-4 right-4 flex flex-col items-center gap-1 bg-[#121212]/90 backdrop-blur-sm border border-gray-800 rounded-xl p-1.5 z-20"
+          onMouseDown={(e) => e.stopPropagation()}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
         >
@@ -1142,6 +1154,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
         {/* Legend (bottom-left) */}
         <div
           className="absolute bottom-4 left-4 bg-[#121212]/90 backdrop-blur-sm border border-gray-800 rounded-xl px-4 py-3 flex items-center gap-5 text-[10px] z-20"
+          onMouseDown={(e) => e.stopPropagation()}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
         >
