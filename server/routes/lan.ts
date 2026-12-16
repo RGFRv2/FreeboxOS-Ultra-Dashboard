@@ -29,6 +29,9 @@ const GATEWAY_INFO_CACHE_MS = 5 * 60 * 1000;
 const repeaterApiBackoff = new AuxBackoff();
 const repeaterHostsBackoff = new AuxBackoff();
 const switchApiBackoff = new AuxBackoff();
+// Per-port stats have their own back-off: a working /switch/status must not
+// reset the delay of a failing stats endpoint.
+const switchStatsBackoff = new AuxBackoff();
 const wifiApiBackoff = new AuxBackoff();
 let cachedWifiAps: Array<{ id: number; band?: string }> = [];
 let wifiApsCachedUntil = 0;
@@ -346,7 +349,7 @@ router.get('/devices', asyncHandler(async (_req, res) => {
   // Wave 3: fetch per-port stats for unambiguous matched Ethernet / repeater-uplink switch ports
   const matchedPorts = matchSwitchPortsToHosts(bandEnrichedHosts, switchPorts);
   const switchPortStatsById = new Map<number, SwitchPortStatsLike>();
-  if (matchedPorts.size > 0 && switchApiBackoff.canTry()) {
+  if (matchedPorts.size > 0 && switchStatsBackoff.canTry()) {
     const portIds = Array.from(matchedPorts.keys());
     const portStatsSettled = await Promise.allSettled(
       portIds.map(async (portId) => ({
@@ -371,8 +374,8 @@ router.get('/devices', asyncHandler(async (_req, res) => {
       }
     }
 
-    if (anyPortStatsSuccess) switchApiBackoff.succeed();
-    else switchApiBackoff.fail();
+    if (anyPortStatsSuccess) switchStatsBackoff.succeed();
+    else switchStatsBackoff.fail();
   }
 
   const hostsWithRates = deviceRateTracker.enrichHosts(bandEnrichedHosts, {
