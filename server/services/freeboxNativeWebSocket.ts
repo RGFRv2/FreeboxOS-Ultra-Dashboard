@@ -1,6 +1,7 @@
 import WebSocket from 'ws';
 import { freeboxApi } from './freeboxApi.js';
 import { connectionWebSocket } from './connectionWebSocket.js';
+import { freeboxTlsOptions } from './freeboxTls.js';
 
 // Freebox native WebSocket events (API v8+)
 type FreeboxEvent =
@@ -121,7 +122,8 @@ class FreeboxNativeWebSocketService {
         headers: {
           'X-Fbx-App-Auth': sessionToken || ''
         },
-        rejectUnauthorized: false // Freebox uses self-signed certificates
+        // SECURITY: verify the box certificate against the Freebox root CAs
+        ...freeboxTlsOptions
       });
 
       this.ws.on('open', () => {

@@ -2,10 +2,9 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import {config, API_ENDPOINTS} from '../config.js';
-
-// Freebox uses self-signed certificates, so we need to disable TLS verification
-// This is safe since we're only communicating with the local Freebox
-process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+// SECURITY: Freebox requests verify the box certificate against the Freebox
+// root CAs (see freeboxTls.ts) instead of disabling TLS checks process-wide.
+import {freeboxFetch} from './freeboxTls.js';
 
 interface TokenData {
     appToken: string;
@@ -57,8 +56,7 @@ export class FreeboxApiService {
         const list = [
             'https://mafreebox.freebox.fr',
             config.freebox.url,
-            `https://${config.freebox.localIp}`,
-            `http://${config.freebox.localIp}`, // "IP locale" option of the login modal
+            `https://${config.freebox.localIp}`, // "IP locale" option of the login modal (HTTPS only)
             ...(process.env.FREEBOX_ALLOWED_URLS || '').split(',').filter(Boolean)
         ];
         return new Set(list.map(norm));
@@ -191,7 +189,7 @@ export class FreeboxApiService {
             const controller = new AbortController();
             const timeout = setTimeout(() => controller.abort(), config.freebox.requestTimeout);
 
-            const response = await fetch(url, {...options, signal: controller.signal});
+            const response = await freeboxFetch(url, {...options, signal: controller.signal});
             clearTimeout(timeout);
 
             // Check if response is JSON
@@ -390,7 +388,7 @@ export class FreeboxApiService {
         try {
             const controller = new AbortController();
             const timeout = setTimeout(() => controller.abort(), config.freebox.requestTimeout);
-            const response = await fetch(url, {signal: controller.signal});
+            const response = await freeboxFetch(url, {signal: controller.signal});
             clearTimeout(timeout);
             const data = await response.json();
             // Cache version info for later use
@@ -719,7 +717,7 @@ export class FreeboxApiService {
             const controller = new AbortController();
             const timeout = setTimeout(() => controller.abort(), config.freebox.requestTimeout);
 
-            const response = await fetch(url, {
+            const response = await freeboxFetch(url, {
                 method: 'POST',
                 headers,
                 body: params.toString(),
@@ -778,7 +776,7 @@ export class FreeboxApiService {
         console.log('[FreeboxAPI] addDownloadFromFile URL:', url);
 
         try {
-            const response = await fetch(url, {
+            const response = await freeboxFetch(url, {
                 method: 'POST',
                 headers,
                 body: fullBody

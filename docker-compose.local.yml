@@ -43,6 +43,8 @@ services:
       - TRUST_PROXY=${TRUST_PROXY:-}
       # Extra Freebox base URLs accepted by the login modal (comma-separated)
       - FREEBOX_ALLOWED_URLS=${FREEBOX_ALLOWED_URLS:-}
+      # Leave empty: "false" disables Freebox certificate verification (insecure)
+      - FREEBOX_TLS_VERIFY=${FREEBOX_TLS_VERIFY:-}
       - FREEBOX_TOKEN_FILE=/app/data/freebox_token.json
     volumes:
       # Persistent storage for Freebox authentication token
