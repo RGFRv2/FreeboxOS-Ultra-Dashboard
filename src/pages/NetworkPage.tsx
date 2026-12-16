@@ -675,9 +675,11 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
 
   const modelName = capabilities?.modelName || 'Freebox';
 
+  const aspect = dimensions.width / (dimensions.height || 1);
+  const columnLimit = aspect < 1 ? 3 : aspect < 1.5 ? 4 : 5;
   const layout = useMemo(
-    () => computeNetworkLayout(devices, filter),
-    [devices, filter]
+    () => computeNetworkLayout(devices, filter, columnLimit),
+    [devices, filter, columnLimit]
   );
 
   // Fit topology graph into container viewport
@@ -698,11 +700,14 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
     });
   }, [dimensions.width, dimensions.height]);
 
-  // Auto-fit on initial device load and whenever filter changes
+  // Refit on resize, but keep manual pan and zoom during device polling.
+  const previousDimensions = useRef(dimensions);
   useEffect(() => {
     if (dimensions.width === 0 || dimensions.height === 0) return;
 
-    if (prevFilterRef.current !== filter) {
+    if (prevFilterRef.current !== filter || previousDimensions.current !== dimensions) {
+      previousDimensions.current = dimensions;
+      hasAutoFittedRef.current = devices.length > 0;
       prevFilterRef.current = filter;
       fitToView(layout.width, layout.height);
       return;

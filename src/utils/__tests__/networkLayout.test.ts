@@ -193,6 +193,35 @@ function assertNoOverlaps(layout: NetworkLayoutResult) {
 }
 
 describe('computeNetworkLayout', () => {
+  it('packs the three wired clients around the two repeaters in the 27-device layout', () => {
+    const devices = [
+      makeDevice({ id: 'garage', isRepeater: true }),
+      makeDevice({ id: 'salon', isRepeater: true }),
+      makeDevice({ id: 'meter', parentId: 'garage' }),
+      ...Array.from({ length: 17 }, (_, i) => makeDevice({ id: 'room-' + i, parentId: 'salon' })),
+      ...Array.from({ length: 3 }, (_, i) => makeDevice({ id: 'wired-' + i, connection: 'ethernet' })),
+      ...Array.from({ length: 4 }, (_, i) => makeDevice({ id: 'wireless-' + i })),
+    ];
+    for (const limit of [3, 4, 5] as const) {
+      const layout = computeNetworkLayout(devices, 'active', limit);
+      assertNoOverlaps(layout);
+      assert.equal(new Set(layout.nodes.map(n => n.device.id)).size, devices.length);
+      const clients = layout.nodes.filter(n => n.parentId === 'salon');
+      assert.equal(new Set(clients.map(n => n.x)).size, limit);
+      assert.equal(new Set(clients.map(n => n.y)).size, Math.ceil(17 / limit));
+      if (limit !== 5) continue;
+      const garage = layout.nodes.find(n => n.device.id === 'garage')!;
+      const salon = layout.nodes.find(n => n.device.id === 'salon')!;
+      const wired = layout.nodes.filter(n => n.device.connection === 'ethernet');
+      assert.ok(wired.every(n => n.parentId === 'hub' && n.x === salon.x && n.y > garage.y));
+      assert.equal(wired.filter(n => n.y < salon.y).length, 2);
+      assert.equal(wired.filter(n => n.y > salon.y).length, 1);
+      const wireless = layout.nodes.filter(n => n.device.id.startsWith('wireless-'));
+      assert.equal(new Set(wireless.map(n => n.y)).size, 1);
+      assert.ok(layout.height < 1050);
+    }
+  });
+
   it('links repeater clients to the repeater node coordinates instead of the Freebox hub', () => {
     const devices: Device[] = [
       makeDevice({ id: 'eth-1', name: 'Gateway', connection: 'ethernet', type: 'desktop' }),

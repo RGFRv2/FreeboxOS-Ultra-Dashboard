@@ -99,15 +99,15 @@ function compareDevices(a: Device, b: Device, preferEthernet = false): number {
   return a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' });
 }
 
-function getLeafGridParams(count: number): { cols: number } {
-  if (count <= 3) return { cols: 1 };
-  if (count <= 8) return { cols: 2 };
-  return { cols: 3 };
+function gridColumns(count: number, limit: number): number {
+  if (count <= 3) return 1;
+  if (count <= 8) return 2;
+  return Math.min(limit, Math.ceil(Math.sqrt(count)));
 }
 
-function computeLeafGroupHeight(count: number): number {
+function computeLeafGroupHeight(count: number, limit: number): number {
   if (count <= 0) return 0;
-  const { cols } = getLeafGridParams(count);
+  const cols = gridColumns(count, limit);
   const rows = Math.ceil(count / cols);
   return rows * CARD_HEIGHT + (rows - 1) * ROW_GAP;
 }
@@ -117,7 +117,8 @@ function placeLeafGroup(
   firstCenterX: number,
   topY: number,
   parentId: string,
-  depth: number
+  depth: number,
+  cols: number
 ): { nodes: TempNode[]; box: PlacedBox } {
   const count = items.length;
   if (count === 0) {
@@ -134,7 +135,6 @@ function placeLeafGroup(
     };
   }
 
-  const { cols } = getLeafGridParams(count);
   const usedCols = Math.min(count, cols);
   const rows = Math.ceil(count / cols);
   const groupCol0LeftX = firstCenterX - CARD_WIDTH / 2;
@@ -193,7 +193,8 @@ interface SubtreePlacement {
 
 function measureSubtreeHeight(
   repeater: Device,
-  childrenByParent: Map<string, Device[]>
+  childrenByParent: Map<string, Device[]>,
+  limit: number
 ): number {
   const directChildren = childrenByParent.get(repeater.id) ?? [];
   const subRepeaters = directChildren.filter(
@@ -205,11 +206,11 @@ function measureSubtreeHeight(
 
   let childrenHeight = 0;
   if (leafChildren.length > 0) {
-    childrenHeight += computeLeafGroupHeight(leafChildren.length);
+    childrenHeight += computeLeafGroupHeight(leafChildren.length, limit);
   }
   for (const sub of subRepeaters) {
     if (childrenHeight > 0) childrenHeight += SUBTREE_GAP;
-    childrenHeight += measureSubtreeHeight(sub, childrenByParent);
+    childrenHeight += measureSubtreeHeight(sub, childrenByParent, limit);
   }
 
   return Math.max(REPEATER_CARD_HEIGHT, childrenHeight);
@@ -221,7 +222,8 @@ function placeRepeaterSubtree(
   topY: number,
   parentId: string,
   depth: number,
-  childrenByParent: Map<string, Device[]>
+  childrenByParent: Map<string, Device[]>,
+  limit: number
 ): SubtreePlacement {
   const directChildren = [...(childrenByParent.get(repeater.id) ?? [])].sort((a, b) =>
     compareDevices(a, b, true)
@@ -235,11 +237,11 @@ function placeRepeaterSubtree(
 
   let childrenBlockHeight = 0;
   if (leafChildren.length > 0) {
-    childrenBlockHeight += computeLeafGroupHeight(leafChildren.length);
+    childrenBlockHeight += computeLeafGroupHeight(leafChildren.length, limit);
   }
   for (const sub of subRepeaters) {
     if (childrenBlockHeight > 0) childrenBlockHeight += SUBTREE_GAP;
-    childrenBlockHeight += measureSubtreeHeight(sub, childrenByParent);
+    childrenBlockHeight += measureSubtreeHeight(sub, childrenByParent, limit);
   }
 
   const subtreeHeight = Math.max(REPEATER_CARD_HEIGHT, childrenBlockHeight);
@@ -290,7 +292,8 @@ function placeRepeaterSubtree(
       childStartX,
       cursorY,
       repeater.id,
-      depth + 1
+      depth + 1,
+      gridColumns(leafChildren.length, limit)
     );
     placedNodes.push(...leafPlaced.nodes);
     descMinX = Math.min(descMinX, leafPlaced.box.minX);
@@ -307,7 +310,8 @@ function placeRepeaterSubtree(
       cursorY,
       repeater.id,
       depth + 1,
-      childrenByParent
+      childrenByParent,
+      limit
     );
     placedNodes.push(...subPlaced.nodes);
     groups.push(...subPlaced.groups);
@@ -367,7 +371,8 @@ function buildEdgePath(params: {
 
   const trunkX = groupCol0LeftX - TRUNK_OFFSET_X;
   const entryX = toX - TRUNK_OFFSET_X;
-  const laneOffset = col === 1 ? 11 : 23;
+  // Four separate lanes in the 34px gutter, below the group label.
+  const laneOffset = 6 + (col - 1) * 6;
   const laneY = nodeTopY - laneOffset;
   const r = CORNER_RADIUS;
   const midTrunkX = fromX + (trunkX - fromX) * 0.5;
@@ -377,7 +382,8 @@ function buildEdgePath(params: {
 
 export function computeNetworkLayout(
   allDevices: Device[],
-  filter: 'active' | 'all'
+  filter: 'active' | 'all',
+  limit: 3 | 4 | 5 = 5
 ): NetworkLayoutResult {
   const allById = new Map<string, Device>(allDevices.map((d) => [d.id, d]));
 
@@ -460,44 +466,53 @@ export function computeNetworkLayout(
     .filter((d) => !rootRepeaterIds.has(d.id) && d.connection === 'wifi')
     .sort((a, b) => compareDevices(a, b));
 
-  // 4. Stack bands vertically starting at y = 0, then center within total height
+  // Place the repeater trees first. Their clients only occupy columns to the
+  // right, so the first column can also hold devices connected to the hub.
   let currentY = 0;
   let maxRightX = ROOT_DEVICES_X + CARD_WIDTH / 2;
   const tempNodes: TempNode[] = [];
   const repeaterGroups: RepeaterGroupBox[] = [];
+  const direct = [...directEthernet, ...directWifi];
+  const freeSpans: Array<[number, number]> = [];
+  let previousBottom = 0;
+  for (const rep of rootRepeaters) {
+    if (currentY > 0) currentY += REPEATER_GAP;
+    const tree = placeRepeaterSubtree(rep, ROOT_DEVICES_X, currentY, 'hub', 1, childrenByParent, limit);
+    const center = tree.nodes[0].y;
+    freeSpans.push([previousBottom, center - REPEATER_CARD_HEIGHT / 2]);
+    previousBottom = center + REPEATER_CARD_HEIGHT / 2;
+    tempNodes.push(...tree.nodes);
+    repeaterGroups.push(...tree.groups);
+    maxRightX = Math.max(maxRightX, tree.box.maxX);
+    currentY = tree.box.maxY;
+  }
+  freeSpans.push([previousBottom, currentY]);
 
-  if (directEthernet.length > 0) {
-    const ethPlaced = placeLeafGroup(directEthernet, ROOT_DEVICES_X, currentY, 'hub', 1);
-    tempNodes.push(...ethPlaced.nodes);
-    maxRightX = Math.max(maxRightX, ethPlaced.box.maxX);
-    currentY = ethPlaced.box.maxY + SECTION_GAP;
+  const minGap = 20;
+  let packed = 0;
+  for (const [top, bottom] of freeSpans) {
+    const space = bottom - top;
+    const capacity = Math.floor((space - minGap) / (CARD_HEIGHT + minGap));
+    const count = Math.min(capacity, direct.length - packed);
+    if (count <= 0) continue;
+    const gap = (space - count * CARD_HEIGHT) / (count + 1);
+    for (let i = 0; i < count; i++) {
+      const y = top + gap + i * (CARD_HEIGHT + gap);
+      const slot = placeLeafGroup([direct[packed++]], ROOT_DEVICES_X, y, 'hub', 1, 1);
+      tempNodes.push(...slot.nodes);
+    }
   }
 
-  if (rootRepeaters.length > 0) {
-    rootRepeaters.forEach((rep, idx) => {
-      const subPlaced = placeRepeaterSubtree(
-        rep,
-        ROOT_DEVICES_X,
-        currentY,
-        'hub',
-        1,
-        childrenByParent
-      );
-      tempNodes.push(...subPlaced.nodes);
-      repeaterGroups.push(...subPlaced.groups);
-      maxRightX = Math.max(maxRightX, subPlaced.box.maxX);
-      currentY = subPlaced.box.maxY + (idx < rootRepeaters.length - 1 ? REPEATER_GAP : SECTION_GAP);
-    });
-  }
-
-  if (directWifi.length > 0) {
-    const wifiPlaced = placeLeafGroup(directWifi, ROOT_DEVICES_X, currentY, 'hub', 1);
-    tempNodes.push(...wifiPlaced.nodes);
-    maxRightX = Math.max(maxRightX, wifiPlaced.box.maxX);
-    currentY = wifiPlaced.box.maxY;
-  } else if (currentY > 0) {
-    // Remove trailing SECTION_GAP from previous band
-    currentY -= SECTION_GAP;
+  // Overflow goes below all frames so its horizontal links never cross a group.
+  const remaining = direct.slice(packed);
+  if (remaining.length) {
+    const top = currentY ? currentY + SECTION_GAP : 0;
+    const availableCols = 1 + Math.floor((maxRightX - ROOT_DEVICES_X - CARD_WIDTH / 2) / COL_STEP_X);
+    const cols = Math.min(limit, Math.max(availableCols, gridColumns(remaining.length, limit)));
+    const block = placeLeafGroup(remaining, ROOT_DEVICES_X, top, 'hub', 1, cols);
+    tempNodes.push(...block.nodes);
+    maxRightX = Math.max(maxRightX, block.box.maxX);
+    currentY = block.box.maxY;
   }
 
   const contentHeight = Math.max(0, currentY);
