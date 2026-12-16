@@ -35,13 +35,15 @@ function readIfExists(file: string): string {
   }
 }
 
-function writeAtomic(file: string, content: string): void {
+function writeAtomic(file: string, content: string): boolean {
   const tmp = `${file}.tmp`;
   try {
     fs.writeFileSync(tmp, content, { mode: 0o600 });
     fs.renameSync(tmp, file);
+    return true;
   } catch (error) {
     console.error(`[Outages] Cannot save ${path.basename(file)}:`, error);
+    return false;
   }
 }
 
@@ -49,7 +51,8 @@ function writeAtomic(file: string, content: string): void {
  * Samples the box once a minute, whether or not a browser is open, and keeps
  * restarts, unreachable periods and internet outages next to the app token
  * (the data volume in Docker):
- * - .outage_history.json: the events, rewritten only when one is added;
+ * - .outage_history.json: the start of the monitoring (first sample) and the
+ *   events, written at the first sample, then only when an event is added;
  * - .outage_state.json: the small tracker state, rewritten at every sample so
  *   the last contact before a power cut is known to the minute;
  * - .outage_monitor_paused: present after an explicit logout, so the monitor
@@ -60,6 +63,10 @@ class OutageMonitorService {
   private readonly statePath: string;
   private readonly pausedPath: string;
   private history: OutageHistoryFile;
+  /** False until the history file exists */
+  private historySaved: boolean;
+  /** False until the first sample of a new history sets monitoringSince */
+  private monitoringStarted: boolean;
   private state: TrackerState;
   private paused: boolean;
   private timer: NodeJS.Timeout | null = null;
@@ -72,6 +79,8 @@ class OutageMonitorService {
     this.statePath = path.join(dir, '.outage_state.json');
     this.pausedPath = path.join(dir, '.outage_monitor_paused');
     this.history = parseOutageHistory(readIfExists(this.historyPath), Date.now());
+    this.historySaved = fs.existsSync(this.historyPath);
+    this.monitoringStarted = this.historySaved;
     this.state = parseTrackerState(readIfExists(this.statePath));
     this.paused = fs.existsSync(this.pausedPath);
   }
@@ -128,13 +137,21 @@ class OutageMonitorService {
     const { state, events } = observeOutageSample(this.state, { ...sample, mono: performance.now() });
     this.state = state;
     writeAtomic(this.statePath, JSON.stringify(state));
+    if (!this.monitoringStarted) {
+      this.monitoringStarted = true;
+      // Monitoring really starts with the first sample, not when the server
+      // started (it may wait hours for the app to be authorized)
+      this.history = { ...this.history, monitoringSince: sample.now };
+    }
     if (events.length) {
       this.history = {
         ...this.history,
         events: pruneEvents([...this.history.events, ...events], sample.now)
       };
-      writeAtomic(this.historyPath, JSON.stringify(this.history));
       for (const e of events) console.log('[Outages] Recorded', e.kind);
+    }
+    if (events.length || !this.historySaved) {
+      this.historySaved = writeAtomic(this.historyPath, JSON.stringify(this.history)) || this.historySaved;
     }
   }
 
