@@ -40,7 +40,8 @@ const STORAGE_KEY_FREEBOX_URL = 'freebox_dashboard_url';
 const getSavedFreeboxUrl = (): string => {
   try {
     const saved = localStorage.getItem(STORAGE_KEY_FREEBOX_URL);
-    return saved || 'https://mafreebox.freebox.fr';
+    // The server only accepts HTTPS Freebox URLs: upgrade URLs saved by older versions
+    return saved ? saved.replace(/^http:\/\//i, 'https://') : 'https://mafreebox.freebox.fr';
   } catch {
     return 'https://mafreebox.freebox.fr';
   }

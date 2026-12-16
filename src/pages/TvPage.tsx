@@ -25,6 +25,12 @@ import {useAuthStore} from '../stores/authStore';
 import {PermissionBanner} from '../components/ui/PermissionBanner';
 import type {PvrRecording, PvrProgrammed} from '../types/api';
 
+// Channel logos are served by the dashboard backend (/api/tv/logo/:file), which
+// fetches them from the box over verified TLS. Unknown logo paths are not loaded.
+const TV_LOGO_PREFIX = '/api/latest/tv/img/channels/logos68x60/';
+const channelLogoSrc = (logo: string): string | undefined =>
+    logo.startsWith(TV_LOGO_PREFIX) ? `/api/tv/logo/${encodeURIComponent(logo.slice(TV_LOGO_PREFIX.length))}` : undefined;
+
 // Format duration from seconds to HH:MM:SS
 const formatDuration = (seconds: number): string => {
     const h = Math.floor(seconds / 3600);
@@ -299,12 +305,11 @@ const ProgramTooltip: React.FC<{
 const EpgTimeline: React.FC<{
     programs: EpgEntry[];
     onRecord: (program: EpgEntry) => void;
-    freeboxUrl: string;
     onLoadMore?: (timestamp: number) => void;
     onDateChange?: (timestamp: number) => void;
     timelineStartTimestamp: number;
     onTimelineStartChange: (timestamp: number) => void;
-}> = ({programs, onRecord, freeboxUrl, onLoadMore, onDateChange, timelineStartTimestamp, onTimelineStartChange}) => {
+}> = ({programs, onRecord, onLoadMore, onDateChange, timelineStartTimestamp, onTimelineStartChange}) => {
     const [visibleChannels, setVisibleChannels] = useState(15);
     const [tooltip, setTooltip] = useState<{ program: EpgEntry; x: number; y: number } | null>(null);
     const [timelineHours, setTimelineHours] = useState(12); // Start with 12 hours
@@ -740,7 +745,7 @@ const EpgTimeline: React.FC<{
                                     className="w-8 h-8 rounded bg-gray-800 overflow-hidden flex items-center justify-center flex-shrink-0">
                                     {channel.logo ? (
                                         <img
-                                            src={`${freeboxUrl}${channel.logo}`}
+                                            src={channelLogoSrc(channel.logo)}
                                             alt=""
                                             className="w-full h-full object-contain"
                                             onError={(e) => {
@@ -890,8 +895,7 @@ const EpgTimeline: React.FC<{
 const EpgProgramCard: React.FC<{
     program: EpgEntry;
     onRecord: (program: EpgEntry) => void;
-    freeboxUrl: string;
-}> = ({program, onRecord, freeboxUrl}) => {
+}> = ({program, onRecord}) => {
     const now = Math.floor(Date.now() / 1000);
     const endTime = program.date + program.duration;
     const isLive = now >= program.date && now < endTime;
@@ -907,7 +911,7 @@ const EpgProgramCard: React.FC<{
                     className="flex-shrink-0 w-12 h-12 rounded-lg bg-gray-800 overflow-hidden flex items-center justify-center">
                     {program.channelLogo ? (
                         <img
-                            src={`${freeboxUrl}${program.channelLogo}`}
+                            src={channelLogoSrc(program.channelLogo)}
                             alt={program.channelName || ''}
                             className="w-full h-full object-contain"
                             onError={(e) => {
@@ -1698,7 +1702,6 @@ export const TvPage: React.FC<TvPageProps> = ({onBack}) => {
                             <EpgTimeline
                                 programs={epgPrograms}
                                 onRecord={handleRecordFromEpg}
-                                freeboxUrl={freeboxUrl}
                                 onLoadMore={handleLoadMoreEpg}
                                 onDateChange={handleEpgDateChange}
                                 timelineStartTimestamp={timelineStartTimestamp}

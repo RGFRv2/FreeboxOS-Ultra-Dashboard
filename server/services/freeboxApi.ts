@@ -4,7 +4,7 @@ import path from 'path';
 import {config, API_ENDPOINTS} from '../config.js';
 // SECURITY: Freebox requests verify the box certificate against the Freebox
 // root CAs (see freeboxTls.ts) instead of disabling TLS checks process-wide.
-import {freeboxHttp} from './freeboxTls.js';
+import {freeboxHttp, isSecureFreeboxUrl} from './freeboxTls.js';
 
 interface TokenData {
     appToken: string;
@@ -33,6 +33,10 @@ interface VersionInfo {
     uid?: string;
 }
 
+// Channel logos: logo_url values returned by /tv/channels all live under this path.
+export const TV_LOGO_PATH = '/api/latest/tv/img/channels/logos68x60';
+const TV_LOGO_MAX_BYTES = 512 * 1024;
+
 export class FreeboxApiService {
     private baseUrl: string;
     private appToken: string | null = null;
@@ -43,6 +47,9 @@ export class FreeboxApiService {
 
     constructor() {
         this.baseUrl = config.freebox.url;
+        if (!isSecureFreeboxUrl(this.baseUrl)) {
+            console.error('[FreeboxAPI] FREEBOX_URL must use https:// (requests to it will be refused)');
+        }
         this.loadToken();
     }
 
@@ -59,7 +66,8 @@ export class FreeboxApiService {
             `https://${config.freebox.localIp}`, // "IP locale" option of the login modal (HTTPS only)
             ...(process.env.FREEBOX_ALLOWED_URLS || '').split(',').filter(Boolean)
         ];
-        return new Set(list.map(norm));
+        // HTTPS only while certificate verification is on (see isSecureFreeboxUrl)
+        return new Set(list.map(norm).filter(isSecureFreeboxUrl));
     }
 
     setBaseUrl(url: unknown): boolean {
@@ -910,6 +918,22 @@ export class FreeboxApiService {
     }
 
     // ==================== TV / PVR ====================
+
+    // Fetch a channel logo from the box (served same-origin by /api/tv/logo/:file,
+    // so the browser neither needs the box origin in its CSP nor has to trust
+    // the Freebox certificate). `file` is validated by the route.
+    async getChannelLogo(file: string): Promise<{contentType: string; body: Buffer} | null> {
+        const url = `${this.baseUrl}${TV_LOGO_PATH}/${encodeURIComponent(file)}`;
+        try {
+            const response = await freeboxHttp.fetch(url, {signal: AbortSignal.timeout(config.freebox.requestTimeout)});
+            const contentType = response.headers.get('content-type') || '';
+            if (!response.ok || !contentType.startsWith('image/')) return null;
+            const body = Buffer.from(await response.arrayBuffer());
+            return body.length <= TV_LOGO_MAX_BYTES ? {contentType, body} : null;
+        } catch {
+            return null;
+        }
+    }
 
     async getTvChannels(): Promise<FreeboxApiResponse> {
         return this.request('GET', API_ENDPOINTS.TV_CHANNELS);
