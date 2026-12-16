@@ -89,6 +89,12 @@ export const freeboxTlsOptions: tls.ConnectionOptions = tlsVerify
 
 const freeboxAgent = new Agent({ connect: freeboxTlsOptions });
 
-/** fetch() bound to the Freebox TLS policy. Use it for every Freebox request. */
-export const freeboxFetch = ((url: string, init?: RequestInit) =>
-  undiciFetch(url, { ...(init as object), dispatcher: freeboxAgent })) as unknown as typeof fetch;
+/**
+ * HTTP client bound to the Freebox TLS policy. Use freeboxHttp.fetch for every
+ * Freebox request. It is an object property so tests can mock it
+ * (t.mock.method(freeboxHttp, 'fetch', ...)).
+ */
+export const freeboxHttp = {
+  fetch: ((url: string, init?: RequestInit) =>
+    undiciFetch(url, { ...(init as object), dispatcher: freeboxAgent })) as unknown as typeof fetch
+};

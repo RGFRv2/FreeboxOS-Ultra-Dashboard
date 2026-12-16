@@ -4,7 +4,7 @@ import path from 'path';
 import {config, API_ENDPOINTS} from '../config.js';
 // SECURITY: Freebox requests verify the box certificate against the Freebox
 // root CAs (see freeboxTls.ts) instead of disabling TLS checks process-wide.
-import {freeboxFetch} from './freeboxTls.js';
+import {freeboxHttp} from './freeboxTls.js';
 
 interface TokenData {
     appToken: string;
@@ -189,7 +189,7 @@ export class FreeboxApiService {
             const controller = new AbortController();
             const timeout = setTimeout(() => controller.abort(), config.freebox.requestTimeout);
 
-            const response = await freeboxFetch(url, {...options, signal: controller.signal});
+            const response = await freeboxHttp.fetch(url, {...options, signal: controller.signal});
             clearTimeout(timeout);
 
             // Check if response is JSON
@@ -388,7 +388,7 @@ export class FreeboxApiService {
         try {
             const controller = new AbortController();
             const timeout = setTimeout(() => controller.abort(), config.freebox.requestTimeout);
-            const response = await freeboxFetch(url, {signal: controller.signal});
+            const response = await freeboxHttp.fetch(url, {signal: controller.signal});
             clearTimeout(timeout);
             const data = await response.json();
             // Cache version info for later use
@@ -717,7 +717,7 @@ export class FreeboxApiService {
             const controller = new AbortController();
             const timeout = setTimeout(() => controller.abort(), config.freebox.requestTimeout);
 
-            const response = await freeboxFetch(url, {
+            const response = await freeboxHttp.fetch(url, {
                 method: 'POST',
                 headers,
                 body: params.toString(),
@@ -776,7 +776,7 @@ export class FreeboxApiService {
         console.log('[FreeboxAPI] addDownloadFromFile URL:', url);
 
         try {
-            const response = await freeboxFetch(url, {
+            const response = await freeboxHttp.fetch(url, {
                 method: 'POST',
                 headers,
                 body: fullBody
