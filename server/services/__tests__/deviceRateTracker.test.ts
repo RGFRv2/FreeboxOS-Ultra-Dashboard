@@ -165,6 +165,21 @@ describe('DeviceRateTracker & switch-port rate attribution', () => {
     assert.equal(poll2.rate_up, 3_000);
   });
 
+  it('picks the byte-counter source per direction when a source exposes only one counter', () => {
+    const tracker = new DeviceRateTracker();
+    const poll = (txBytes: number, rxBytes: number, nowMs: number) =>
+      tracker.enrichHosts(
+        [makeHost({ id: 'split', mac: 'DD:DD:DD:DD:DD:01', access_point: { connectivity_type: 'wifi', rx_bytes: rxBytes } })],
+        { wifiStations: [{ mac: 'DD:DD:DD:DD:DD:01', tx_bytes: txBytes }] },
+        nowMs
+      )[0];
+
+    poll(10_000, 50_000, 10_000);
+    const second = poll(11_000, 52_000, 11_000);
+    assert.equal(second.rate_down, 1_000);
+    assert.equal(second.rate_up, 2_000);
+  });
+
   it('drops cleanly to 0 when byte counters stop changing', () => {
     const tracker = new DeviceRateTracker();
     const makePollHost = (txBytes: number, rxBytes: number) =>

@@ -424,6 +424,33 @@ describe('enrichHostsWithRepeaterTopology', () => {
     assert.ok(!(p1 === 'cyc-2' && p2 === 'cyc-1'));
   });
 
+  it('only exposes a reboot repeater_id for hardware (MAC) matches, never for name-only matches', () => {
+    const lanRepeater = () =>
+      makeHost({
+        id: 'living-room',
+        primary_name: 'Salon',
+        host_type: 'freebox_wifi',
+        vendor_name: 'Freebox SAS',
+        l2ident: { id: '00:11:22:33:44:56', type: 'mac_address' },
+      });
+    const apiRepeater = (mainMac: string): FreeboxRepeater => ({
+      id: 7,
+      name: 'Salon',
+      main_mac: mainMac,
+      connection: 'connected',
+      status: 'running',
+    });
+
+    // Same name, different hardware: rebooting id 7 could hit another repeater
+    const byName = enrichHostsWithRepeaterTopology([lanRepeater()], [apiRepeater('00:AA:BB:CC:DD:EE')]);
+    const nameHost = byName.find((h) => h.id === 'living-room');
+    assert.equal(nameHost?.is_repeater, true);
+    assert.equal(nameHost?.repeater_id, undefined);
+
+    const byMac = enrichHostsWithRepeaterTopology([lanRepeater()], [apiRepeater('00:11:22:33:44:56')]);
+    assert.equal(byMac.find((h) => h.id === 'living-room')?.repeater_id, 7);
+  });
+
   it('synthesizes a connected /repeater/ entry missing from LAN hosts', () => {
     const repeaters: FreeboxRepeater[] = [
       {
