@@ -50,6 +50,8 @@ services:
       - TRUST_PROXY=${TRUST_PROXY:-}
       # Extra Freebox base URLs accepted by the login modal (comma-separated)
       - FREEBOX_ALLOWED_URLS=${FREEBOX_ALLOWED_URLS:-}
+      # Leave empty: "false" disables Freebox certificate verification (insecure)
+      - FREEBOX_TLS_VERIFY=${FREEBOX_TLS_VERIFY:-}
       # Optional: Mock mode for testing different Freebox models
       # - MOCK_FREEBOX_MODEL=ultra  # ultra, delta, pop, revolution
 
