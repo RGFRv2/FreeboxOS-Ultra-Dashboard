@@ -344,7 +344,17 @@ La page **Visualisation Reseau** peut afficher les logos des marques (Apple, Sam
 VITE_LOGO_DEV_TOKEN=pk_votre_cle_ici
 ```
 
-4. Redemarrez l'application
+4. Avec Docker Compose, la clé est lue au démarrage du conteneur : pas besoin de reconstruire l’image. Recréez le conteneur depuis le dossier du fichier Compose.
+
+```bash
+docker compose up -d --force-recreate freebox-dashboard
+```
+
+Un simple `restart` ne recharge pas les variables du fichier `.env`. Actualisez ensuite la page réseau.
+
+Avec un fichier Compose personnalisé, ajoutez `VITE_LOGO_DEV_TOKEN=${VITE_LOGO_DEV_TOKEN:-}` à la liste `environment` du service `freebox-dashboard`. En développement sans Docker, relancez `npm run dev`.
+
+La clé publique est visible dans le navigateur. Utilisez uniquement une clé publique `pk_`, jamais une clé secrète `sk_`.
 
 ### Sans logos
 
