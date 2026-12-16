@@ -342,6 +342,9 @@ export function enrichHostsWithRepeaterTopology<T extends RawLanHost>(
   // 3. Match each /repeater/ entry to its canonical LanHost (or synthesize one)
   const apiRepeaterToHostId = new Map<number, string>();
   const hostIdToApiRepeater = new Map<string, FreeboxRepeater>();
+  // API repeaters matched to a LAN host by name only: good enough to draw the
+  // topology, not to target a reboot (a LAN host can share a name with another repeater).
+  const nameOnlyMatches = new Set<number>();
   const usedIds = new Set(workingHosts.map((h) => h.id));
 
   for (const rep of apiRepeaters) {
@@ -370,6 +373,7 @@ export function enrichHostsWithRepeaterTopology<T extends RawLanHost>(
       );
       if (nameMatches.length === 1) {
         matched = nameMatches[0];
+        nameOnlyMatches.add(rep.id);
       }
     }
 
@@ -801,7 +805,7 @@ export function enrichHostsWithRepeaterTopology<T extends RawLanHost>(
   const byCanonicalId = new Map<string, FreeboxRepeater | null>();
   for (const rep of apiRepeaters) {
     const matched = apiRepeaterToHostId.get(rep.id);
-    if (!matched) continue;
+    if (!matched || nameOnlyMatches.has(rep.id)) continue;
     const id = getCanonicalId(matched);
     byCanonicalId.set(id, byCanonicalId.has(id) ? null : rep);
   }

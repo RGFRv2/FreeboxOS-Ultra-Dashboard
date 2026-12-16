@@ -306,7 +306,8 @@ export class DeviceRateTracker {
       const isActive = Boolean(host.active && host.reachable);
 
       if (!isActive) {
-        this.samples.delete(key);
+        this.samples.delete(`${key}:down`);
+        this.samples.delete(`${key}:up`);
         return {
           ...host,
           rate_down: 0,
@@ -346,19 +347,19 @@ export class DeviceRateTracker {
         }
       }
 
-      let delta = { down: 0, up: 0 };
-      const counterSource = candidates.find(
-        (c) => c.stats && (c.stats.txBytes !== undefined || c.stats.rxBytes !== undefined)
-      );
-      if (counterSource?.stats) {
-        delta = this.computeDeltaRate(
-          key,
-          counterSource.tag,
-          counterSource.stats.txBytes ?? 0,
-          counterSource.stats.rxBytes ?? 0,
-          nowMs
-        );
+      // Pick the counter source per direction: a source may expose only one of
+      // the two counters (e.g. Wi-Fi TX only), which must not hide the other.
+      let deltaDown = 0;
+      const downSource = candidates.find((c) => c.stats?.txBytes !== undefined);
+      if (downSource?.stats) {
+        deltaDown = this.computeDeltaRate(`${key}:down`, downSource.tag, downSource.stats.txBytes ?? 0, 0, nowMs).down;
       }
+      let deltaUp = 0;
+      const upSource = candidates.find((c) => c.stats?.rxBytes !== undefined);
+      if (upSource?.stats) {
+        deltaUp = this.computeDeltaRate(`${key}:up`, upSource.tag, 0, upSource.stats.rxBytes ?? 0, nowMs).up;
+      }
+      const delta = { down: deltaDown, up: deltaUp };
 
       const rate_down = Math.max(0, Math.round(nativeDown > 0 ? nativeDown : delta.down));
       const rate_up = Math.max(0, Math.round(nativeUp > 0 ? nativeUp : delta.up));

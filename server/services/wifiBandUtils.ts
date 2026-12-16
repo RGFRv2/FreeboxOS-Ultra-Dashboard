@@ -389,8 +389,22 @@ export function countWifiDevicesByBand(
     '6g': sources.supports6ghz ? Math.max(lanCounts['6g'], bssStaCounts['6g']) : 0,
   };
 
+  // BSS counters count radio associations: an MLO client associated on several
+  // bands appears once per band. Remove those extra associations from the total.
+  const stationBandsByMac = new Map<string, Set<WifiBandKey>>();
+  for (const station of sources.wifiStations ?? []) {
+    const mac = normalizeMac(station.mac || station.host?.l2ident?.id);
+    const bandKey = normalizeWifiBandKey(station.apBand);
+    if (!mac || !bandKey || (bandKey === '6g' && !sources.supports6ghz)) continue;
+    const bands = stationBandsByMac.get(mac) ?? new Set<WifiBandKey>();
+    bands.add(bandKey);
+    stationBandsByMac.set(mac, bands);
+  }
+  let multiBandExtra = 0;
+  for (const bands of stationBandsByMac.values()) multiBandExtra += bands.size - 1;
+
   const sumBands =
-    devicesByBand['2g4'] + devicesByBand['5g'] + devicesByBand['6g'];
+    devicesByBand['2g4'] + devicesByBand['5g'] + devicesByBand['6g'] - multiBandExtra;
   const filteredLanTotal = sources.supports6ghz
     ? dedupedWifiHosts.length
     : Math.max(0, dedupedWifiHosts.length - lanCounts['6g']);
