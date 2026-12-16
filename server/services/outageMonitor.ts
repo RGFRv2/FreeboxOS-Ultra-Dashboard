@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { performance } from 'perf_hooks';
 import { config } from '../config.js';
 import { freeboxApi } from './freeboxApi.js';
 import { normalizeSystemInfo } from './apiNormalizer.js';
@@ -8,9 +9,10 @@ import { AuxBackoff } from './auxBackoff.js';
 import {
   observeOutageSample,
   parseOutageHistory,
+  parseTrackerState,
   pruneEvents,
   type OutageHistoryFile,
-  type OutageSample
+  type TrackerState
 } from './outageTracker.js';
 
 export const OUTAGE_POLL_INTERVAL_MS = 60_000;
@@ -20,43 +22,58 @@ const SESSION_LOST = new Set(['auth_required', 'invalid_session']);
 /** Error codes that mean the box did not answer properly */
 const UNREACHABLE = new Set(['request_failed', 'invalid_response']);
 
+type Sample =
+  | { now: number; reachable: true; uptimeSec: number | null; wanUp: boolean | null }
+  | { now: number; reachable: false };
+
+function readIfExists(file: string): string {
+  try {
+    return fs.existsSync(file) ? fs.readFileSync(file, 'utf-8') : '';
+  } catch (error) {
+    console.error(`[Outages] Cannot read ${path.basename(file)}:`, error);
+    return '';
+  }
+}
+
+function writeAtomic(file: string, content: string): void {
+  const tmp = `${file}.tmp`;
+  try {
+    fs.writeFileSync(tmp, content, { mode: 0o600 });
+    fs.renameSync(tmp, file);
+  } catch (error) {
+    console.error(`[Outages] Cannot save ${path.basename(file)}:`, error);
+  }
+}
+
 /**
  * Samples the box once a minute, whether or not a browser is open, and keeps
- * restarts, unreachable periods and internet outages in a file next to the
- * app token (the data volume in Docker).
+ * restarts, unreachable periods and internet outages next to the app token
+ * (the data volume in Docker):
+ * - .outage_history.json: the events, rewritten only when one is added;
+ * - .outage_state.json: the small tracker state, rewritten at every sample so
+ *   the last contact before a power cut is known to the minute;
+ * - .outage_monitor_paused: present after an explicit logout, so the monitor
+ *   leaves the session closed, even if the other files are lost.
  */
 class OutageMonitorService {
-  private readonly filePath: string;
-  private data: OutageHistoryFile;
+  private readonly historyPath: string;
+  private readonly statePath: string;
+  private readonly pausedPath: string;
+  private history: OutageHistoryFile;
+  private state: TrackerState;
+  private paused: boolean;
   private timer: NodeJS.Timeout | null = null;
   private running = false;
   private readonly loginBackoff = new AuxBackoff(30_000, 5 * 60_000);
 
   constructor() {
-    this.filePath = path.join(path.dirname(config.freebox.tokenFile), '.outage_history.json');
-    this.data = this.load();
-  }
-
-  private load(): OutageHistoryFile {
-    const now = Date.now();
-    try {
-      if (fs.existsSync(this.filePath)) {
-        return parseOutageHistory(fs.readFileSync(this.filePath, 'utf-8'), now);
-      }
-    } catch (error) {
-      console.error('[Outages] Cannot read history, starting a new one:', error);
-    }
-    return parseOutageHistory('', now);
-  }
-
-  private save(): void {
-    const tmp = `${this.filePath}.tmp`;
-    try {
-      fs.writeFileSync(tmp, JSON.stringify(this.data), { mode: 0o600 });
-      fs.renameSync(tmp, this.filePath);
-    } catch (error) {
-      console.error('[Outages] Cannot save history:', error);
-    }
+    const dir = path.dirname(config.freebox.tokenFile);
+    this.historyPath = path.join(dir, '.outage_history.json');
+    this.statePath = path.join(dir, '.outage_state.json');
+    this.pausedPath = path.join(dir, '.outage_monitor_paused');
+    this.history = parseOutageHistory(readIfExists(this.historyPath), Date.now());
+    this.state = parseTrackerState(readIfExists(this.statePath));
+    this.paused = fs.existsSync(this.pausedPath);
   }
 
   start(): void {
@@ -66,31 +83,38 @@ class OutageMonitorService {
     setTimeout(() => void this.tick(), 5_000).unref();
   }
 
-  /** The user logged in or out of the Freebox from the dashboard */
+  /** The user logged in (true) or out (false) of the Freebox from the dashboard */
   setAutoLogin(enabled: boolean): void {
-    if (this.data.autoLogin === enabled) return;
-    this.data.autoLogin = enabled;
-    if (enabled) this.loginBackoff.succeed();
-    this.save();
+    this.paused = !enabled;
+    try {
+      if (enabled) {
+        fs.rmSync(this.pausedPath, { force: true });
+        this.loginBackoff.succeed();
+      } else {
+        fs.writeFileSync(this.pausedPath, '', { mode: 0o600 });
+      }
+    } catch (error) {
+      console.error('[Outages] Cannot save the logout preference:', error);
+    }
   }
 
   getHistory() {
     return {
-      monitoringSince: this.data.monitoringSince,
+      monitoringSince: this.history.monitoringSince,
       intervalSec: OUTAGE_POLL_INTERVAL_MS / 1000,
-      active: this.data.autoLogin && freeboxApi.isRegistered(),
-      lastOkAt: this.data.state.lastOkAt,
-      bootAt: this.data.state.bootAt,
-      wanDownSince: this.data.state.wanDownSince,
-      events: [...this.data.events].reverse()
+      active: !this.paused && freeboxApi.isRegistered(),
+      lastOkAt: this.state.lastOkAt,
+      bootAt: this.state.bootAt,
+      wanDownSince: this.state.wanDownSince,
+      events: [...this.history.events].reverse()
     };
   }
 
   private async ensureSession(): Promise<boolean> {
     if (freeboxApi.isLoggedIn()) return true;
-    if (!this.data.autoLogin || !this.loginBackoff.canTry()) return false;
+    if (this.paused || !this.loginBackoff.canTry()) return false;
     try {
-      await openFreeboxSession();
+      await openFreeboxSession(() => !this.paused);
       this.loginBackoff.succeed();
       console.log('[Outages] Freebox session reopened');
       return true;
@@ -100,52 +124,57 @@ class OutageMonitorService {
     }
   }
 
-  private record(sample: OutageSample): void {
-    const { state, events } = observeOutageSample(this.data.state, sample);
-    this.data.state = state;
+  private record(sample: Sample): void {
+    const { state, events } = observeOutageSample(this.state, { ...sample, mono: performance.now() });
+    this.state = state;
+    writeAtomic(this.statePath, JSON.stringify(state));
     if (events.length) {
-      this.data.events = pruneEvents([...this.data.events, ...events], sample.now);
+      this.history = {
+        ...this.history,
+        events: pruneEvents([...this.history.events, ...events], sample.now)
+      };
+      writeAtomic(this.historyPath, JSON.stringify(this.history));
       for (const e of events) console.log('[Outages] Recorded', e.kind);
     }
-    this.save();
   }
 
   private async tick(): Promise<void> {
-    if (this.running || !freeboxApi.isRegistered()) return;
+    if (this.running || this.paused || !freeboxApi.isRegistered()) return;
     this.running = true;
     try {
       if (!(await this.ensureSession())) {
-        if (!this.data.autoLogin) return;
+        if (this.paused) return;
         // The box may simply be down: count it so the gap is recorded
         if (!(await this.boxAnswers())) {
           this.record({ now: Date.now(), reachable: false });
-        } else if (this.data.state.failures > 0) {
+        } else if (this.state.failures > 0) {
           // It is back: reopen the session right away instead of waiting out the back-off
           this.loginBackoff.succeed();
         }
         return;
       }
 
+      const token = freeboxApi.getSessionToken();
       const sys = await freeboxApi.getSystemInfo(true);
       const now = Date.now();
       if (!sys.success) {
         if (UNREACHABLE.has(sys.error_code ?? '')) {
           this.record({ now, reachable: false });
         } else if (SESSION_LOST.has(sys.error_code ?? '')) {
-          // Reopen the session on the next tick; the boot time will tell if the box restarted
-          await freeboxApi.logout().catch(() => undefined);
+          // Reopen it on the next tick, unless the browser already did
+          freeboxApi.dropSession(token);
         }
         return;
       }
 
       const uptime = normalizeSystemInfo((sys.result ?? {}) as Record<string, unknown>).uptime_val;
       const conn = await freeboxApi.getConnectionStatus(true);
-      const state = conn.success ? (conn.result as { state?: unknown } | undefined)?.state : undefined;
+      const wanState = conn.success ? (conn.result as { state?: unknown } | undefined)?.state : undefined;
       this.record({
         now,
         reachable: true,
         uptimeSec: typeof uptime === 'number' ? uptime : null,
-        wanUp: typeof state === 'string' ? state === 'up' : null
+        wanUp: typeof wanState === 'string' ? wanState === 'up' : null
       });
     } catch (error) {
       console.error('[Outages] Sampling failed:', error);

@@ -19,6 +19,12 @@ const formatDateTime = (ms: number) =>
 const formatTime = (ms: number) =>
   new Date(ms).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 
+// endUnknown: the dashboard stopped watching while it lasted
+const span = (e: { from: number; to: number; endUnknown?: true }) =>
+  e.endUnknown
+    ? `${formatDateTime(e.from)} → au moins ${formatTime(e.to)} (relevé interrompu, fin inconnue)`
+    : `${formatDateTime(e.from)} → ${formatTime(e.to)}`;
+
 function describe(e: OutageEvent): { icon: React.ElementType; color: string; title: string; detail: string } {
   switch (e.kind) {
     case 'box_reboot':
@@ -35,14 +41,14 @@ function describe(e: OutageEvent): { icon: React.ElementType; color: string; tit
         icon: Unplug,
         color: 'text-yellow-400',
         title: 'Box injoignable depuis le dashboard',
-        detail: `${formatDateTime(e.from)} → ${formatTime(e.to)}`
+        detail: span(e)
       };
     case 'wan_down':
       return {
         icon: WifiOff,
         color: 'text-red-400',
         title: 'Coupure internet',
-        detail: `${formatDateTime(e.from)} → ${formatTime(e.to)}`
+        detail: span(e)
       };
   }
 }
@@ -148,7 +154,7 @@ export const OutageHistory: React.FC = () => {
                     className="text-sm font-mono text-gray-300 whitespace-nowrap"
                     title={e.kind === 'box_reboot' ? 'Du dernier contact au démarrage de la box' : undefined}
                   >
-                    {e.kind === 'box_reboot' ? '≈ ' : ''}{formatOutageDuration(duration)}
+                    {e.kind === 'box_reboot' ? '≈ ' : e.endUnknown ? '≥ ' : ''}{formatOutageDuration(duration)}
                   </span>
                 )}
               </li>

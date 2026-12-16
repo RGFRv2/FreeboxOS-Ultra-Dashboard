@@ -38,4 +38,6 @@ dashboard_password
 .claude
 .reboot_schedule.json
 .outage_history.json
-.outage_history.json.tmp
+.outage_state.json
+.outage_monitor_paused
+.outage_*.tmp

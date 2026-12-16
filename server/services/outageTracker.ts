@@ -2,81 +2,108 @@
  * Pure outage detection, fed one sample per monitoring tick.
  *
  * Freebox OS logs when the internet link goes down and up, but not when the
- * box itself restarts (power cut, crash, update). The box reports its uptime,
- * so its boot time is `now - uptime`: when that boot time moves forward, the
- * box has restarted since the previous sample, even if the dashboard was down
- * too (same power cut). All times are epoch milliseconds.
+ * box itself restarts (power cut, crash, update). The box reports its uptime:
+ * - while the dashboard runs, the uptime must grow as fast as a monotonic
+ *   clock; growing less means the box restarted in between (immune to wall
+ *   clock corrections);
+ * - across a dashboard restart (same power cut), only wall clock time is
+ *   comparable: the boot time `now - uptime` moving forward means a restart.
+ *
+ * Times are epoch milliseconds; `mono` is a process-local monotonic clock.
  */
 
 export type OutageEvent =
   /** The box restarted. lastSeenAt is the last successful sample before it. */
   | { kind: 'box_reboot'; at: number; bootAt: number; lastSeenAt: number | null }
   /** The dashboard could not reach the box, without a restart in between. */
-  | { kind: 'box_unreachable'; from: number; to: number }
+  | { kind: 'box_unreachable'; from: number; to: number; endUnknown?: true }
   /** The box was reachable but its internet link was not up. */
-  | { kind: 'wan_down'; from: number; to: number };
+  | { kind: 'wan_down'; from: number; to: number; endUnknown?: true };
 
 export interface TrackerState {
   lastOkAt: number | null;
+  /** Last sample of any kind, to spot gaps in the monitoring */
+  lastSampleAt: number | null;
+  /** Wall clock estimate of the boot, refreshed at every sample */
   bootAt: number | null;
+  lastUptimeSec: number | null;
+  /** Monotonic time of lastUptimeSec; meaningless in another process */
+  lastMono: number | null;
   /** Consecutive samples where the box did not answer */
   failures: number;
   wanDownSince: number | null;
 }
 
 export type OutageSample =
-  | { now: number; reachable: true; uptimeSec: number | null; wanUp: boolean | null }
-  | { now: number; reachable: false };
+  | { now: number; mono: number; reachable: true; uptimeSec: number | null; wanUp: boolean | null }
+  | { now: number; mono: number; reachable: false };
 
 export const INITIAL_TRACKER_STATE: TrackerState = {
   lastOkAt: null,
+  lastSampleAt: null,
   bootAt: null,
+  lastUptimeSec: null,
+  lastMono: null,
   failures: 0,
   wanDownSince: null
 };
 
-/** Boot time jitter (request latency, uptime rounding, NTP steps) */
+/** Uptime may lag the monotonic clock by the request latency */
+export const UPTIME_TOLERANCE_SEC = 30;
+/** Boot time jitter across a dashboard restart (latency, rounding, NTP) */
 export const BOOT_TOLERANCE_MS = 120_000;
 /** One missed answer is a timeout; two in a row is an outage */
 export const UNREACHABLE_MIN_FAILURES = 2;
+/** Longer without any sample: the dashboard was not watching */
+export const MAX_SAMPLE_GAP_MS = 5 * 60_000;
 
 export function observeOutageSample(
-  state: TrackerState,
+  prev: TrackerState,
   sample: OutageSample
 ): { state: TrackerState; events: OutageEvent[] } {
-  if (!sample.reachable) {
-    return { state: { ...state, failures: state.failures + 1 }, events: [] };
-  }
-
   const { now } = sample;
   const events: OutageEvent[] = [];
-  let bootAt = state.bootAt;
-  let wanDownSince = state.wanDownSince;
+  let state = prev;
 
-  const uptimeOk =
-    typeof sample.uptimeSec === 'number' && Number.isFinite(sample.uptimeSec) && sample.uptimeSec >= 0;
-  const observedBootAt = uptimeOk ? now - sample.uptimeSec! * 1000 : null;
-
-  let rebooted = false;
-  if (observedBootAt !== null) {
-    if (bootAt !== null && observedBootAt - bootAt > BOOT_TOLERANCE_MS) {
-      rebooted = true;
-      events.push({ kind: 'box_reboot', at: now, bootAt: observedBootAt, lastSeenAt: state.lastOkAt });
+  // Nobody was watching: close what was open at the last sample, end unknown
+  if (state.lastSampleAt !== null && now - state.lastSampleAt > MAX_SAMPLE_GAP_MS) {
+    if (state.failures >= UNREACHABLE_MIN_FAILURES && state.lastOkAt !== null) {
+      events.push({ kind: 'box_unreachable', from: state.lastOkAt, to: state.lastSampleAt, endUnknown: true });
     }
-    // First sample, a restart, or the host clock stepped back: take the new boot time
-    if (bootAt === null || rebooted || bootAt - observedBootAt > BOOT_TOLERANCE_MS) {
-      bootAt = observedBootAt;
+    if (state.wanDownSince !== null) {
+      events.push({ kind: 'wan_down', from: state.wanDownSince, to: state.lastSampleAt, endUnknown: true });
     }
+    state = { ...state, failures: 0, wanDownSince: null };
   }
 
-  if (!rebooted && state.failures >= UNREACHABLE_MIN_FAILURES && state.lastOkAt !== null) {
-    events.push({ kind: 'box_unreachable', from: state.lastOkAt, to: now });
+  if (!sample.reachable) {
+    return { state: { ...state, failures: state.failures + 1, lastSampleAt: now }, events };
+  }
+
+  const uptime =
+    typeof sample.uptimeSec === 'number' && Number.isFinite(sample.uptimeSec) && sample.uptimeSec >= 0
+      ? sample.uptimeSec
+      : null;
+  const observedBootAt = uptime !== null ? now - uptime * 1000 : null;
+
+  let rebooted = false;
+  if (uptime !== null) {
+    if (state.lastMono !== null && state.lastUptimeSec !== null) {
+      const elapsedSec = (sample.mono - state.lastMono) / 1000;
+      rebooted = uptime + UPTIME_TOLERANCE_SEC < state.lastUptimeSec + elapsedSec;
+    } else if (state.bootAt !== null) {
+      rebooted = observedBootAt! - state.bootAt > BOOT_TOLERANCE_MS;
+    }
   }
 
   if (rebooted) {
-    // A restart drops the link; the reboot event already covers that time
-    wanDownSince = null;
+    events.push({ kind: 'box_reboot', at: now, bootAt: observedBootAt!, lastSeenAt: state.lastOkAt });
+  } else if (state.failures >= UNREACHABLE_MIN_FAILURES && state.lastOkAt !== null) {
+    events.push({ kind: 'box_unreachable', from: state.lastOkAt, to: now });
   }
+
+  // A restart drops the link; the reboot event already covers that time
+  let wanDownSince = rebooted ? null : state.wanDownSince;
   if (sample.wanUp === false) {
     wanDownSince ??= now;
   } else if (sample.wanUp === true && wanDownSince !== null) {
@@ -85,7 +112,15 @@ export function observeOutageSample(
   }
 
   return {
-    state: { lastOkAt: now, bootAt, failures: 0, wanDownSince },
+    state: {
+      lastOkAt: now,
+      lastSampleAt: now,
+      bootAt: observedBootAt ?? state.bootAt,
+      lastUptimeSec: uptime ?? state.lastUptimeSec,
+      lastMono: uptime !== null ? sample.mono : state.lastMono,
+      failures: 0,
+      wanDownSince
+    },
     events
   };
 }
@@ -98,9 +133,6 @@ const RETENTION_MS = 400 * 24 * 3600 * 1000;
 export interface OutageHistoryFile {
   version: 1;
   monitoringSince: number;
-  /** false after an explicit logout: the monitor then leaves the session closed */
-  autoLogin: boolean;
-  state: TrackerState;
   events: OutageEvent[];
 }
 
@@ -112,52 +144,69 @@ function isFiniteOrNull(v: unknown): v is number | null {
   return v === null || (typeof v === 'number' && Number.isFinite(v));
 }
 
-function isEvent(v: unknown): v is OutageEvent {
-  if (!v || typeof v !== 'object') return false;
+function parseJsonObject(raw: string): Record<string, unknown> | null {
+  try {
+    const data: unknown = JSON.parse(raw);
+    return data && typeof data === 'object' && !Array.isArray(data) ? (data as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function toEvent(v: unknown): OutageEvent | null {
+  if (!v || typeof v !== 'object') return null;
   const e = v as Record<string, unknown>;
   const num = (k: string) => typeof e[k] === 'number' && Number.isFinite(e[k]);
   switch (e.kind) {
     case 'box_reboot':
-      return num('at') && num('bootAt') && isFiniteOrNull(e.lastSeenAt);
+      return num('at') && num('bootAt') && isFiniteOrNull(e.lastSeenAt)
+        ? { kind: 'box_reboot', at: e.at as number, bootAt: e.bootAt as number, lastSeenAt: e.lastSeenAt as number | null }
+        : null;
     case 'box_unreachable':
     case 'wan_down':
-      return num('from') && num('to');
+      return num('from') && num('to')
+        ? {
+            kind: e.kind,
+            from: e.from as number,
+            to: e.to as number,
+            ...(e.endUnknown === true ? { endUnknown: true as const } : {})
+          }
+        : null;
     default:
-      return false;
+      return null;
   }
 }
 
-/** Parses the stored history, dropping anything malformed */
+/** Parses the stored events, dropping anything malformed */
 export function parseOutageHistory(raw: string, now: number): OutageHistoryFile {
-  const fresh: OutageHistoryFile = {
-    version: 1,
-    monitoringSince: now,
-    autoLogin: true,
-    state: { ...INITIAL_TRACKER_STATE },
-    events: []
-  };
-  let data: unknown;
-  try {
-    data = JSON.parse(raw);
-  } catch {
-    return fresh;
-  }
-  if (!data || typeof data !== 'object') return fresh;
-  const d = data as Record<string, unknown>;
-  const s = (d.state && typeof d.state === 'object' ? d.state : {}) as Record<string, unknown>;
+  const d = parseJsonObject(raw) ?? {};
+  const events = Array.isArray(d.events)
+    ? d.events.map(toEvent).filter((e): e is OutageEvent => e !== null)
+    : [];
   return {
     version: 1,
     monitoringSince: typeof d.monitoringSince === 'number' && Number.isFinite(d.monitoringSince)
       ? d.monitoringSince
       : now,
-    autoLogin: d.autoLogin !== false,
-    state: {
-      lastOkAt: isFiniteOrNull(s.lastOkAt) ? s.lastOkAt : null,
-      bootAt: isFiniteOrNull(s.bootAt) ? s.bootAt : null,
-      failures: typeof s.failures === 'number' && Number.isInteger(s.failures) && s.failures >= 0 ? s.failures : 0,
-      wanDownSince: isFiniteOrNull(s.wanDownSince) ? s.wanDownSince : null
-    },
-    events: pruneEvents(Array.isArray(d.events) ? d.events.filter(isEvent) : [], now)
+    events: pruneEvents(events, now)
+  };
+}
+
+/**
+ * Parses the stored tracker state. The monotonic reference belongs to the
+ * process that wrote it, so it is always dropped.
+ */
+export function parseTrackerState(raw: string): TrackerState {
+  const s = parseJsonObject(raw) ?? {};
+  const numOrNull = (v: unknown) => (isFiniteOrNull(v) ? v : null);
+  return {
+    lastOkAt: numOrNull(s.lastOkAt),
+    lastSampleAt: numOrNull(s.lastSampleAt),
+    bootAt: numOrNull(s.bootAt),
+    lastUptimeSec: numOrNull(s.lastUptimeSec),
+    lastMono: null,
+    failures: typeof s.failures === 'number' && Number.isInteger(s.failures) && s.failures >= 0 ? s.failures : 0,
+    wanDownSince: numOrNull(s.wanDownSince)
   };
 }
 
@@ -168,4 +217,3 @@ export function pruneEvents(events: OutageEvent[], now: number): OutageEvent[] {
     .sort((a, b) => eventEnd(a) - eventEnd(b))
     .slice(-MAX_EVENTS);
 }
-

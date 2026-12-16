@@ -1,8 +1,8 @@
 // Mirrors server/services/outageTracker.ts (times are epoch milliseconds)
 export type OutageEvent =
   | { kind: 'box_reboot'; at: number; bootAt: number; lastSeenAt: number | null }
-  | { kind: 'box_unreachable'; from: number; to: number }
-  | { kind: 'wan_down'; from: number; to: number };
+  | { kind: 'box_unreachable'; from: number; to: number; endUnknown?: true }
+  | { kind: 'wan_down'; from: number; to: number; endUnknown?: true };
 
 export interface OutageHistory {
   monitoringSince: number;

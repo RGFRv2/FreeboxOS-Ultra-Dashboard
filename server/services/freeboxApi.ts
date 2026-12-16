@@ -349,6 +349,16 @@ export class FreeboxApiService {
         };
     }
 
+    /**
+     * Forgets the session token if it is still the one that failed, without
+     * calling the box: a newer session opened meanwhile is left alone.
+     */
+    dropSession(failedToken: string | null): void {
+        if (failedToken !== null && this.sessionToken === failedToken) {
+            this.sessionToken = null;
+        }
+    }
+
     // Logout
     async logout(): Promise<void> {
         if (this.sessionToken) {

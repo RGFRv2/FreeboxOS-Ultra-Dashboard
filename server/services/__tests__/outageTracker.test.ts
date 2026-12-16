@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import {
   INITIAL_TRACKER_STATE,
   observeOutageSample,
+  parseOutageHistory,
+  parseTrackerState,
+  pruneEvents,
   type OutageEvent,
   type OutageSample,
-  type TrackerState,
-  parseOutageHistory,
-  pruneEvents
+  type TrackerState
 } from '../outageTracker.js';
 
 const MIN = 60_000;
@@ -24,63 +25,78 @@ function run(samples: OutageSample[], start: TrackerState = INITIAL_TRACKER_STAT
   return { state, events };
 }
 
-/** The box booted at bootAt and is sampled at now */
-const ok = (now: number, bootAt: number, wanUp: boolean | null = true): OutageSample => ({
-  now,
+/** Wall clock and monotonic clock agree unless `clockShift` says otherwise */
+const ok = (t: number, bootAt: number, wanUp: boolean | null = true, clockShift = 0): OutageSample => ({
+  now: t + clockShift,
+  mono: t - T0,
   reachable: true,
-  uptimeSec: Math.floor((now - bootAt) / 1000),
+  uptimeSec: Math.floor((t - bootAt) / 1000),
   wanUp
 });
-const down = (now: number): OutageSample => ({ now, reachable: false });
+const down = (t: number): OutageSample => ({ now: t, mono: t - T0, reachable: false });
+/** A new dashboard process: same history file, no monotonic reference */
+const restarted = (state: TrackerState) => parseTrackerState(JSON.stringify(state));
 
 describe('observeOutageSample', () => {
+  const boot = T0 - 5 * 24 * 3600_000;
+
   it('records nothing while the box keeps running', () => {
-    const boot = T0 - 5 * 24 * 3600_000;
     const { events, state } = run([ok(T0, boot), ok(T0 + MIN, boot), ok(T0 + 2 * MIN, boot)]);
     assert.deepEqual(events, []);
     assert.equal(state.lastOkAt, T0 + 2 * MIN);
   });
 
-  it('detects a restart from the boot time, with the last contact before it', () => {
-    const boot1 = T0 - 3600_000;
-    const boot2 = T0 + 10 * MIN;
+  it('detects a restart, with the last contact before it', () => {
+    const boot2 = T0 + 3 * MIN;
+    const { events } = run([ok(T0, boot), down(T0 + MIN), down(T0 + 2 * MIN), ok(T0 + 4 * MIN, boot2)]);
+    assert.deepEqual(events, [{ kind: 'box_reboot', at: T0 + 4 * MIN, bootAt: boot2, lastSeenAt: T0 }]);
+  });
+
+  it('catches two restarts less than two minutes apart', () => {
     const { events } = run([
-      ok(T0, boot1),
-      down(T0 + MIN),
-      down(T0 + 2 * MIN),
-      ok(T0 + 13 * MIN, boot2)
+      ok(T0, boot),
+      ok(T0 + MIN, T0 + 30_000), // booted 30 s ago
+      ok(T0 + 2 * MIN, T0 + MIN + 15_000) // booted again 15 s ago
     ]);
-    assert.deepEqual(events, [
-      { kind: 'box_reboot', at: T0 + 13 * MIN, bootAt: boot2, lastSeenAt: T0 }
-    ]);
+    assert.deepEqual(events.map((e) => e.kind), ['box_reboot', 'box_reboot']);
   });
 
-  it('detects a restart that happened while the dashboard itself was down', () => {
-    // Same power cut: no failed sample in between, only a later boot time
-    const boot1 = T0 - 3600_000;
-    const { state } = run([ok(T0, boot1)]);
-    const { events } = run([ok(T0 + 40 * MIN, T0 + 30 * MIN)], state);
-    assert.equal(events.length, 1);
-    assert.equal(events[0].kind, 'box_reboot');
-  });
-
-  it('ignores boot time jitter from latency and uptime rounding', () => {
-    const boot = T0 - 3600_000;
-    const { events } = run([ok(T0, boot), { now: T0 + MIN, reachable: true, uptimeSec: 3660 + 30, wanUp: true }]);
+  it('ignores wall clock corrections while the dashboard runs', () => {
+    const { events } = run([ok(T0, boot), ok(T0 + MIN, boot, true, 5 * MIN), ok(T0 + 2 * MIN, boot, true, -10 * MIN)]);
     assert.deepEqual(events, []);
   });
 
-  it('records an unreachable period only after two missed samples', () => {
-    const boot = T0 - 3600_000;
-    const once = run([ok(T0, boot), down(T0 + MIN), ok(T0 + 2 * MIN, boot)]);
-    assert.deepEqual(once.events, []);
+  it('tolerates uptime lagging by the request latency', () => {
+    const late: OutageSample = {
+      now: T0 + MIN,
+      mono: MIN,
+      reachable: true,
+      uptimeSec: Math.floor((T0 + MIN - boot) / 1000) - 20,
+      wanUp: true
+    };
+    assert.deepEqual(run([ok(T0, boot), late]).events, []);
+  });
 
-    const twice = run([ok(T0, boot), down(T0 + MIN), down(T0 + 2 * MIN), ok(T0 + 3 * MIN, boot)]);
-    assert.deepEqual(twice.events, [{ kind: 'box_unreachable', from: T0, to: T0 + 3 * MIN }]);
+  it('detects a restart that happened while the dashboard was down', () => {
+    const { state } = run([ok(T0, boot)]);
+    const { events } = run([ok(T0 + 3 * MIN, T0 + 2 * MIN)], restarted(state));
+    assert.deepEqual(events.map((e) => e.kind), ['box_reboot']);
+  });
+
+  it('does not report a restart after a dashboard restart without one', () => {
+    const { state } = run([ok(T0, boot)]);
+    assert.deepEqual(run([ok(T0 + 3 * MIN, boot)], restarted(state)).events, []);
+  });
+
+  it('records an unreachable period only after two missed samples', () => {
+    assert.deepEqual(run([ok(T0, boot), down(T0 + MIN), ok(T0 + 2 * MIN, boot)]).events, []);
+    assert.deepEqual(
+      run([ok(T0, boot), down(T0 + MIN), down(T0 + 2 * MIN), ok(T0 + 3 * MIN, boot)]).events,
+      [{ kind: 'box_unreachable', from: T0, to: T0 + 3 * MIN }]
+    );
   });
 
   it('records an internet outage from the first down sample to the first up one', () => {
-    const boot = T0 - 3600_000;
     const { events, state } = run([
       ok(T0, boot, true),
       ok(T0 + MIN, boot, false),
@@ -93,55 +109,59 @@ describe('observeOutageSample', () => {
   });
 
   it('folds the internet outage of a restart into the restart event', () => {
-    const boot1 = T0 - 3600_000;
-    const boot2 = T0 + 5 * MIN;
-    const { events } = run([
-      ok(T0, boot1, true),
-      ok(T0 + MIN, boot1, false),
-      ok(T0 + 8 * MIN, boot2, true)
-    ]);
+    const { events } = run([ok(T0, boot, true), ok(T0 + MIN, boot, false), ok(T0 + 3 * MIN, T0 + 2 * MIN, true)]);
     assert.deepEqual(events.map((e) => e.kind), ['box_reboot']);
   });
 
-  it('takes a new boot time without an event when the host clock steps back', () => {
-    const boot = T0 - 3600_000;
-    const { state } = run([ok(T0, boot)]);
-    // Host clock now 10 min behind: the computed boot time moves back
-    const r = observeOutageSample(state, { now: T0 - 9 * MIN, reachable: true, uptimeSec: 3600 + 60, wanUp: true });
-    assert.deepEqual(r.events, []);
-    const next = observeOutageSample(r.state, ok(T0 - 8 * MIN, boot - 10 * MIN));
-    assert.deepEqual(next.events, []);
+  it('does not stretch an outage over a monitoring gap', () => {
+    // Internet down when the dashboard stopped; back a day later
+    const { state } = run([ok(T0, boot, true), ok(T0 + MIN, boot, false)]);
+    const { events } = run([ok(T0 + 24 * 60 * MIN, boot, true)], restarted(state));
+    assert.deepEqual(events, [{ kind: 'wan_down', from: T0 + MIN, to: T0 + MIN, endUnknown: true }]);
+  });
+
+  it('does not backdate an unreachable period to before a monitoring gap', () => {
+    const { state } = run([ok(T0, boot), down(T0 + MIN), down(T0 + 2 * MIN)]);
+    const later = T0 + 60 * MIN;
+    const { events } = run([down(later), down(later + MIN), ok(later + 2 * MIN, boot)], state);
+    assert.deepEqual(events, [
+      { kind: 'box_unreachable', from: T0, to: T0 + 2 * MIN, endUnknown: true },
+      { kind: 'box_unreachable', from: T0, to: later + 2 * MIN }
+    ]);
   });
 });
 
-describe('outage history file', () => {
+describe('outage history files', () => {
   it('starts fresh from a missing or corrupt file', () => {
     for (const raw of ['', '{', 'null', '[]']) {
       const h = parseOutageHistory(raw, T0);
       assert.equal(h.monitoringSince, T0);
-      assert.equal(h.autoLogin, true);
       assert.deepEqual(h.events, []);
-      assert.deepEqual(h.state, INITIAL_TRACKER_STATE);
+      assert.deepEqual(parseTrackerState(raw), INITIAL_TRACKER_STATE);
     }
   });
 
-  it('keeps valid events and state, drops malformed ones', () => {
+  it('keeps valid events, drops malformed ones and unknown fields', () => {
     const raw = JSON.stringify({
       monitoringSince: T0 - 1000,
-      autoLogin: false,
-      state: { lastOkAt: T0, bootAt: 'x', failures: -1, wanDownSince: null },
       events: [
-        { kind: 'box_reboot', at: T0, bootAt: T0 - MIN, lastSeenAt: null },
+        { kind: 'box_reboot', at: T0, bootAt: T0 - MIN, lastSeenAt: null, extra: 1 },
         { kind: 'wan_down', from: T0, to: 'later' },
         { kind: 'other', from: T0, to: T0 },
-        { kind: 'box_unreachable', from: T0 - 2 * MIN, to: T0 - MIN }
+        { kind: 'box_unreachable', from: T0 - 2 * MIN, to: T0 - MIN, endUnknown: true }
       ]
     });
     const h = parseOutageHistory(raw, T0);
     assert.equal(h.monitoringSince, T0 - 1000);
-    assert.equal(h.autoLogin, false);
-    assert.deepEqual(h.state, { lastOkAt: T0, bootAt: null, failures: 0, wanDownSince: null });
-    assert.deepEqual(h.events.map((e) => e.kind), ['box_unreachable', 'box_reboot']);
+    assert.deepEqual(h.events, [
+      { kind: 'box_unreachable', from: T0 - 2 * MIN, to: T0 - MIN, endUnknown: true },
+      { kind: 'box_reboot', at: T0, bootAt: T0 - MIN, lastSeenAt: null }
+    ]);
+  });
+
+  it('drops the monotonic reference and invalid fields of a stored state', () => {
+    const s = parseTrackerState(JSON.stringify({ lastOkAt: T0, lastMono: 123, bootAt: 'x', failures: -1, lastUptimeSec: 50 }));
+    assert.deepEqual(s, { ...INITIAL_TRACKER_STATE, lastOkAt: T0, lastUptimeSec: 50 });
   });
 
   it('caps the history to the most recent events within the retention window', () => {
