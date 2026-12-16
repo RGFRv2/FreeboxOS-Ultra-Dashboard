@@ -360,6 +360,8 @@ const DeviceNode: React.FC<{
   const bandLabel = device.connection === 'wifi' ? formatBandBadge(device.accessPoint?.band) : null;
   const signal = device.active && device.connection === 'wifi' ? device.accessPoint?.signal : undefined;
   const quality = wifiSignal(signal);
+  const wifiLabel = quality ? `Wi-Fi · ${quality.label} (${signal} dBm)`
+    : device.active ? 'Wi-Fi · Signal indisponible' : 'Wi-Fi · Hors ligne';
   const formattedMac = device.mac ? device.mac.toUpperCase() : null;
 
   const tooltip = [
@@ -368,7 +370,7 @@ const DeviceNode: React.FC<{
     formattedMac,
     parentName ? `Connecté via ${parentName}` : undefined,
     bandLabel ? `Bande ${bandLabel}` : undefined,
-    quality?.title,
+    device.connection === 'wifi' ? wifiLabel : undefined,
   ]
     .filter(Boolean)
     .join(' • ');
@@ -438,18 +440,11 @@ const DeviceNode: React.FC<{
         </span>
         {isRepeaterNode && (
           <span className="text-center text-[9px] px-1.5 py-0.5 rounded-full bg-violet-500/20 text-violet-300 border border-violet-500/30 font-medium leading-none">
-            {device.isRepeater && <>{repeaterLink(device)} · </>}{childCount} appareil{childCount > 1 ? 's' : ''}
+            {device.isRepeater && <>{repeaterLink(device, false)} · </>}{childCount} appareil{childCount > 1 ? 's' : ''}
           </span>
         )}
-        {(device.ip || (!device.isRepeater && quality)) && (
-          <div className="flex items-center gap-1 text-[9px] leading-tight whitespace-nowrap">
-            {device.ip && <span className="text-gray-500 font-mono">{device.ip}</span>}
-            {!device.isRepeater && quality && (
-              <span title={quality.title} className={`rounded bg-white/5 px-1 font-medium ${quality.color}`}>
-                {quality.label}
-              </span>
-            )}
-          </div>
+        {device.ip && (
+          <span className="text-[9px] text-gray-500 font-mono leading-tight">{device.ip}</span>
         )}
         {formattedMac && (
           <span className="text-[8.5px] text-gray-500/80 font-mono leading-tight tracking-tight whitespace-nowrap">
@@ -458,7 +453,13 @@ const DeviceNode: React.FC<{
         )}
         <div className="flex items-center gap-1 text-[9px] leading-tight">
           {device.connection === 'unknown' ? null : device.connection === 'wifi' ? (
-            <Wifi size={8} className={device.active ? 'text-blue-400' : 'text-gray-600'} />
+            <Wifi
+              size={12}
+              strokeWidth={2.5}
+              role="img"
+              aria-label={wifiLabel}
+              className={device.active ? quality?.color ?? 'text-blue-400' : 'text-gray-600'}
+            />
           ) : (
             <Cable size={8} className={device.active ? 'text-emerald-400' : 'text-gray-600'} />
           )}

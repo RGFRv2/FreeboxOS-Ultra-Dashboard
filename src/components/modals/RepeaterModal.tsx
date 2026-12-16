@@ -4,10 +4,11 @@ import { wifiSignal } from '../../utils/wifiSignal';
 import { api } from '../../api/client';
 import type { Device } from '../../types';
 
-export function repeaterLink(device: Device) {
+export function repeaterLink(device: Device, showQuality = true) {
   if (!device.active) return 'Hors ligne';
   if (device.connection === 'ethernet') return 'Ethernet';
   if (device.connection !== 'wifi') return 'Liaison inconnue';
+  if (!showQuality) return 'Wi-Fi';
   const quality = wifiSignal(device.accessPoint?.signal);
   return quality
     ? <>Wi-Fi · <span title={quality.title} className={quality.color}>{quality.label}</span></>
