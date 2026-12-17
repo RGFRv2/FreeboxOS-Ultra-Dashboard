@@ -57,3 +57,4 @@ tmp/
 temp/
 *.tmp
 *.swp
+.device-logos.json*

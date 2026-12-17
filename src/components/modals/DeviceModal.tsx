@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { RotateCw, X } from 'lucide-react';
 import { wifiSignal } from '../../utils/wifiSignal';
+import { LogoEditor } from './LogoEditor';
 import { api } from '../../api/client';
 import type { Device } from '../../types';
 
@@ -15,18 +16,18 @@ export function repeaterLink(device: Device, showQuality = true) {
     : 'Wi-Fi';
 }
 
-export function useRepeaterModal(devices: Device[]) {
-  const [id, openRepeater] = useState<string | null>(null);
-  const device = devices.find(d => d.id === id && d.isRepeater);
+export function useDeviceModal(devices: Device[]) {
+  const [id, openDevice] = useState<string | null>(null);
+  const device = devices.find(d => d.id === id);
   useEffect(() => {
-    if (!device && id !== null) openRepeater(null);
+    if (!device && id !== null) openDevice(null);
   }, [device, id]);
-  const modal = device && <RepeaterModal key={device.repeaterId ?? device.id}
-    device={device} close={() => openRepeater(null)} />;
-  return { openRepeater, modal };
+  const modal = device && <DeviceModal key={device.repeaterId ?? device.id}
+    device={device} close={() => openDevice(null)} />;
+  return { openDevice, modal };
 }
 
-const RepeaterModal: React.FC<{ device: Device; close: () => void }> = ({ device, close }) => {
+const DeviceModal: React.FC<{ device: Device; close: () => void }> = ({ device, close }) => {
   const dialog = useRef<HTMLDialogElement>(null);
   const [state, setState] = useState<'idle' | 'confirm' | 'pending' | 'sent'>('idle');
   const [error, setError] = useState('');
@@ -54,16 +55,22 @@ const RepeaterModal: React.FC<{ device: Device; close: () => void }> = ({ device
       className="m-auto w-[min(24rem,92vw)] rounded-2xl border border-gray-700 bg-[#151515] p-5 text-gray-200 shadow-xl backdrop:bg-black/70">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-xs text-violet-300">Répéteur Freebox</p>
+          <p className="text-xs text-violet-300">{device.isRepeater ? 'Répéteur Freebox' : 'Logo du périphérique'}</p>
           <h2 id="repeater-title" className="break-words text-lg font-semibold">{device.name}</h2>
         </div>
         <button aria-label="Fermer" onClick={close} className="p-1 text-gray-400 hover:text-white"><X size={18} /></button>
       </div>
-      <p className="mt-4 text-sm">{repeaterLink(device)}</p>
-      {device.active && device.connection === 'wifi' && !wifiSignal(device.accessPoint?.signal) &&
+      {device.isRepeater && <p className="mt-4 text-sm">{repeaterLink(device)}</p>}
+      {device.isRepeater && device.active && device.connection === 'wifi' && !wifiSignal(device.accessPoint?.signal) &&
         <p className="text-xs text-gray-400">Puissance du signal indisponible</p>}
       <p className="mt-1 text-xs text-gray-400">{[device.ip, device.mac].filter(Boolean).join(' · ')}</p>
-      <div className="mt-5 border-t border-gray-800 pt-4 text-sm" aria-live="polite">
+      {device.isRepeater ? (
+        <details className="mt-4 text-sm">
+          <summary className="cursor-pointer text-violet-300">Modifier le logo</summary>
+          <LogoEditor device={device} close={close} />
+        </details>
+      ) : <LogoEditor device={device} close={close} />}
+      {device.isRepeater && <div className="mt-5 border-t border-gray-800 pt-4 text-sm" aria-live="polite">
         {error && <p role="alert" className="mb-3 text-red-300">{error}</p>}
         {state === 'sent' ? <p className="text-emerald-300">La Freebox a accepté la demande de redémarrage.</p>
           : state === 'pending' ? <p>Envoi de la demande…</p>
@@ -78,7 +85,7 @@ const RepeaterModal: React.FC<{ device: Device; close: () => void }> = ({ device
             onClick={() => { setError(''); setState('confirm'); }}>
             <RotateCw size={15} /> Redémarrer ce répéteur
           </button>}
-      </div>
+      </div>}
     </dialog>
   );
 }

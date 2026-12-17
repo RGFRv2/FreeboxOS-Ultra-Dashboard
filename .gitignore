@@ -41,3 +41,4 @@ dashboard_password
 .outage_state.json
 .outage_monitor_paused
 .outage_*.tmp
+.device-logos.json*

@@ -2,11 +2,14 @@ import { create } from 'zustand';
 import { api } from '../api/client';
 import { API_ROUTES } from '../utils/constants';
 import { classifyDeviceType } from '../utils/deviceTypes';
-import type { LanHost } from '../types/api';
+import { isSharedLogo, type LogoPreferences } from '../utils/deviceLogo';
+import type { ApiResponse, LanHost } from '../types/api';
 import type { Device } from '../types';
 
 interface LanState {
   devices: Device[];
+  logos: LogoPreferences | null;
+  saveLogo: (key: string, choice: string) => Promise<void>;
   isLoading: boolean;
   isRefreshing: boolean;
   lastUpdated: number | null;
@@ -21,6 +24,15 @@ let inFlightFetch: Promise<void> | null = null;
 
 export const useLanStore = create<LanState>((set, get) => ({
   devices: [],
+  logos: null,
+  saveLogo: async (key, choice) => {
+    if (!isSharedLogo(choice) && choice !== 'inherit') throw new Error('Logo invalide.');
+    const response = await api.put<LogoPreferences>('/api/lan/logos', { key, choice });
+    if (!response.success || !response.result) {
+      throw new Error(response.error?.message || 'Échec de l’enregistrement du logo.');
+    }
+    set({ logos: response.result });
+  },
   isLoading: false,
   isRefreshing: false,
   lastUpdated: null,
@@ -40,7 +52,9 @@ export const useLanStore = create<LanState>((set, get) => ({
       });
 
       try {
-        const response = await api.get<LanHost[]>(API_ROUTES.LAN_DEVICES);
+        const previousLogos = get().logos;
+        const response: ApiResponse<LanHost[]> & { logos?: LogoPreferences } =
+          await api.get<LanHost[]>(API_ROUTES.LAN_DEVICES);
 
         if (response.success && response.result) {
           const devices: Device[] = response.result.map((host) => {
@@ -136,6 +150,8 @@ export const useLanStore = create<LanState>((set, get) => ({
 
           set({
             devices,
+            // A save may have completed while this request was in flight.
+            ...(previousLogos === get().logos && response.logos ? { logos: response.logos } : {}),
             isLoading: false,
             isRefreshing: false,
             lastUpdated: Date.now(),
