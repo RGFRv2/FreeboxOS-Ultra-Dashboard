@@ -83,6 +83,7 @@ interface TempNode {
   y: number;
   col: number;
   groupCol0LeftX: number;
+  groupCols: number;
   isRepeaterNode: boolean;
   childCount: number;
   parentId: string;
@@ -99,10 +100,19 @@ function compareDevices(a: Device, b: Device, preferEthernet = false): number {
   return a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' });
 }
 
+export function getNetworkColumnLimit(width: number, height: number): number {
+  if (width <= 0 || height <= 0) return 5;
+  const aspect = width / height;
+  if (aspect < 1) return 3;
+  if (aspect < 1.45) return 4;
+  const byAspect = aspect < 1.85 ? 5 : aspect < 2.45 ? 6 : 7;
+  const byWidth = Math.floor((width - 700) / COL_STEP_X);
+  return Math.max(byAspect, Math.min(8, byWidth));
+}
+
 function gridColumns(count: number, limit: number): number {
-  if (count <= 3) return 1;
-  if (count <= 8) return 2;
-  return Math.min(limit, Math.ceil(Math.sqrt(count)));
+  if (count <= 0) return 1;
+  return Math.max(1, Math.min(count, limit));
 }
 
 function computeLeafGroupHeight(count: number, limit: number): number {
@@ -135,19 +145,20 @@ function placeLeafGroup(
     };
   }
 
-  const usedCols = Math.min(count, cols);
-  const rows = Math.ceil(count / cols);
+  const effectiveCols = Math.max(1, Math.min(count, cols));
+  const rows = Math.ceil(count / effectiveCols);
   const groupCol0LeftX = firstCenterX - CARD_WIDTH / 2;
 
   const nodes: TempNode[] = items.map((device, i) => {
-    const row = Math.floor(i / cols);
-    const col = i % cols;
+    const row = Math.floor(i / effectiveCols);
+    const col = i % effectiveCols;
     return {
       device,
       x: firstCenterX + col * COL_STEP_X,
       y: topY + CARD_HEIGHT / 2 + row * ROW_STEP_Y,
       col,
       groupCol0LeftX,
+      groupCols: effectiveCols,
       isRepeaterNode: false,
       childCount: 0,
       parentId,
@@ -156,7 +167,7 @@ function placeLeafGroup(
   });
 
   const minX = groupCol0LeftX;
-  const maxX = firstCenterX + (usedCols - 1) * COL_STEP_X + CARD_WIDTH / 2;
+  const maxX = firstCenterX + (effectiveCols - 1) * COL_STEP_X + CARD_WIDTH / 2;
   const height = rows * CARD_HEIGHT + (rows - 1) * ROW_GAP;
   const maxY = topY + height;
 
@@ -254,6 +265,7 @@ function placeRepeaterSubtree(
     y: repeaterCenterY,
     col: 0,
     groupCol0LeftX: colX - CARD_WIDTH / 2,
+    groupCols: 1,
     isRepeaterNode: true,
     childCount: directChildren.length,
     parentId,
@@ -360,9 +372,10 @@ function buildEdgePath(params: {
   toY: number;
   col: number;
   groupCol0LeftX: number;
+  groupCols: number;
   nodeTopY: number;
 }): string {
-  const { fromX, fromY, toX, toY, col, groupCol0LeftX, nodeTopY } = params;
+  const { fromX, fromY, toX, toY, col, groupCol0LeftX, groupCols, nodeTopY } = params;
 
   if (col === 0) {
     const dx = toX - fromX;
@@ -371,8 +384,12 @@ function buildEdgePath(params: {
 
   const trunkX = groupCol0LeftX - TRUNK_OFFSET_X;
   const entryX = toX - TRUNK_OFFSET_X;
-  // Four separate lanes in the 34px gutter, below the group label.
-  const laneOffset = 6 + (col - 1) * 6;
+  // Spread horizontal lanes evenly inside [5, 25] of the 34px gutter, below the group label.
+  const lanes = Math.max(1, groupCols - 1);
+  const laneOffset =
+    lanes <= 4
+      ? 6 + (col - 1) * 6
+      : 5 + ((col - 1) * (25 - 5)) / (lanes - 1);
   const laneY = nodeTopY - laneOffset;
   const r = CORNER_RADIUS;
   const midTrunkX = fromX + (trunkX - fromX) * 0.5;
@@ -383,8 +400,9 @@ function buildEdgePath(params: {
 export function computeNetworkLayout(
   allDevices: Device[],
   filter: 'active' | 'all',
-  limit: 3 | 4 | 5 = 5
+  limit = 5
 ): NetworkLayoutResult {
+  const rowLimit = Math.max(1, Math.floor(limit));
   const allById = new Map<string, Device>(allDevices.map((d) => [d.id, d]));
 
   // 1. Determine visible devices; under 'active', retain any ancestor repeaters of active devices
@@ -477,7 +495,7 @@ export function computeNetworkLayout(
   let previousBottom = 0;
   for (const rep of rootRepeaters) {
     if (currentY > 0) currentY += REPEATER_GAP;
-    const tree = placeRepeaterSubtree(rep, ROOT_DEVICES_X, currentY, 'hub', 1, childrenByParent, limit);
+    const tree = placeRepeaterSubtree(rep, ROOT_DEVICES_X, currentY, 'hub', 1, childrenByParent, rowLimit);
     const center = tree.nodes[0].y;
     freeSpans.push([previousBottom, center - REPEATER_CARD_HEIGHT / 2]);
     previousBottom = center + REPEATER_CARD_HEIGHT / 2;
@@ -508,7 +526,8 @@ export function computeNetworkLayout(
   if (remaining.length) {
     const top = currentY ? currentY + SECTION_GAP : 0;
     const availableCols = 1 + Math.floor((maxRightX - ROOT_DEVICES_X - CARD_WIDTH / 2) / COL_STEP_X);
-    const cols = Math.min(limit, Math.max(availableCols, gridColumns(remaining.length, limit)));
+    const rowCap = Math.max(rowLimit, Math.min(rowLimit + 1, availableCols));
+    const cols = gridColumns(remaining.length, rowCap);
     const block = placeLeafGroup(remaining, ROOT_DEVICES_X, top, 'hub', 1, cols);
     tempNodes.push(...block.nodes);
     maxRightX = Math.max(maxRightX, block.box.maxX);
@@ -523,13 +542,18 @@ export function computeNetworkLayout(
   const ispPos = { x: ISP_X, y: height / 2 };
   const hubPos = { x: HUB_X, y: height / 2 };
 
-  const nodes: PositionedNode[] = tempNodes.map(({ col: _col, groupCol0LeftX: _col0, ...n }) => ({
-    ...n,
-    y: n.y + offsetY,
-  }));
+  const nodes: PositionedNode[] = tempNodes.map(
+    ({ col: _col, groupCol0LeftX: _col0, groupCols: _groupCols, ...n }) => ({
+      ...n,
+      y: n.y + offsetY,
+    })
+  );
 
-  const metaById = new Map<string, { col: number; groupCol0LeftX: number }>(
-    tempNodes.map((n) => [n.device.id, { col: n.col, groupCol0LeftX: n.groupCol0LeftX }])
+  const metaById = new Map<string, { col: number; groupCol0LeftX: number; groupCols: number }>(
+    tempNodes.map((n) => [
+      n.device.id,
+      { col: n.col, groupCol0LeftX: n.groupCol0LeftX, groupCols: n.groupCols },
+    ])
   );
 
   const adjustedGroups: RepeaterGroupBox[] = repeaterGroups.map((g) => ({
@@ -549,6 +573,7 @@ export function computeNetworkLayout(
     const meta = metaById.get(node.device.id) ?? {
       col: 0,
       groupCol0LeftX: node.x - CARD_WIDTH / 2,
+      groupCols: 1,
     };
     const pathD = buildEdgePath({
       fromX: from.x,
@@ -557,6 +582,7 @@ export function computeNetworkLayout(
       toY: to.y,
       col: meta.col,
       groupCol0LeftX: meta.groupCol0LeftX,
+      groupCols: meta.groupCols,
       nodeTopY: node.y - nodeHeight / 2,
     });
 

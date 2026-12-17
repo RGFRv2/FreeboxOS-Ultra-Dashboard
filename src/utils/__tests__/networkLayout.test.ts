@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   computeNetworkLayout,
+  getNetworkColumnLimit,
   CARD_WIDTH,
   CARD_HEIGHT,
   REPEATER_CARD_HEIGHT,
@@ -455,5 +456,155 @@ describe('computeNetworkLayout', () => {
     for (const edge of layout.edges) {
       assert.ok(edge.pathD.startsWith('M'), `Expected valid SVG pathD for edge ${edge.id}`);
     }
+  });
+
+  it('fills repeater clients and direct devices horizontally row-first before wrapping', () => {
+    // 3 repeater clients at limit=6 -> single row of 3
+    const rep3 = computeNetworkLayout(
+      [
+        makeDevice({ id: 'rep', isRepeater: true }),
+        ...Array.from({ length: 3 }, (_, i) =>
+          makeDevice({ id: `c-${i}`, name: `Client-${i}`, parentId: 'rep' })
+        ),
+      ],
+      'active',
+      6
+    );
+    assertNoOverlaps(rep3);
+    const rep3Clients = rep3.nodes.filter((n) => n.parentId === 'rep');
+    assert.equal(new Set(rep3Clients.map((n) => n.y)).size, 1);
+    assert.equal(new Set(rep3Clients.map((n) => n.x)).size, 3);
+
+    // 6 repeater clients at limit=6 -> single full row of 6
+    const rep6 = computeNetworkLayout(
+      [
+        makeDevice({ id: 'rep', isRepeater: true }),
+        ...Array.from({ length: 6 }, (_, i) =>
+          makeDevice({ id: `c-${i}`, name: `Client-${i}`, parentId: 'rep' })
+        ),
+      ],
+      'active',
+      6
+    );
+    assertNoOverlaps(rep6);
+    const rep6Clients = rep6.nodes.filter((n) => n.parentId === 'rep');
+    assert.equal(new Set(rep6Clients.map((n) => n.y)).size, 1);
+    assert.equal(new Set(rep6Clients.map((n) => n.x)).size, 6);
+
+    // 8 repeater clients at limit=6 -> row 1 has 6 cards left-to-right, row 2 has 2 cards
+    const rep8 = computeNetworkLayout(
+      [
+        makeDevice({ id: 'rep', isRepeater: true }),
+        ...Array.from({ length: 8 }, (_, i) =>
+          makeDevice({ id: `c-${i}`, name: `Client-${i}`, parentId: 'rep' })
+        ),
+      ],
+      'active',
+      6
+    );
+    assertNoOverlaps(rep8);
+    const rep8Clients = rep8.nodes.filter((n) => n.parentId === 'rep');
+    const ys = [...new Set(rep8Clients.map((n) => n.y))].sort((a, b) => a - b);
+    assert.equal(ys.length, 2);
+    const row0 = rep8Clients.filter((n) => n.y === ys[0]).sort((a, b) => a.x - b.x);
+    const row1 = rep8Clients.filter((n) => n.y === ys[1]).sort((a, b) => a.x - b.x);
+    assert.equal(row0.length, 6);
+    assert.equal(row1.length, 2);
+    assert.deepEqual(
+      row0.map((n) => n.device.name),
+      ['Client-0', 'Client-1', 'Client-2', 'Client-3', 'Client-4', 'Client-5']
+    );
+    assert.deepEqual(
+      row1.map((n) => n.device.name),
+      ['Client-6', 'Client-7']
+    );
+    assert.deepEqual(
+      row1.map((n) => n.x),
+      row0.slice(0, 2).map((n) => n.x)
+    );
+
+    // 8 direct devices without repeaters at limit=6 -> row 1 has 6 cards, row 2 has 2 cards
+    const direct8 = computeNetworkLayout(
+      Array.from({ length: 8 }, (_, i) =>
+        makeDevice({ id: `d-${i}`, name: `Direct-${i}`, connection: 'wifi' })
+      ),
+      'active',
+      6
+    );
+    assertNoOverlaps(direct8);
+    const dYs = [...new Set(direct8.nodes.map((n) => n.y))].sort((a, b) => a - b);
+    assert.equal(dYs.length, 2);
+    assert.equal(direct8.nodes.filter((n) => n.y === dYs[0]).length, 6);
+    assert.equal(direct8.nodes.filter((n) => n.y === dYs[1]).length, 2);
+  });
+
+  it('supports wide and ultrawide column limits (6-8) without overlaps or shorter row count regression', () => {
+    const devices27 = [
+      makeDevice({ id: 'garage', isRepeater: true }),
+      makeDevice({ id: 'salon', isRepeater: true }),
+      makeDevice({ id: 'meter', parentId: 'garage' }),
+      ...Array.from({ length: 17 }, (_, i) => makeDevice({ id: 'room-' + i, parentId: 'salon' })),
+      ...Array.from({ length: 3 }, (_, i) => makeDevice({ id: 'wired-' + i, connection: 'ethernet' })),
+      ...Array.from({ length: 4 }, (_, i) => makeDevice({ id: 'wireless-' + i })),
+    ];
+
+    const layout5 = computeNetworkLayout(devices27, 'active', 5);
+    const layout6 = computeNetworkLayout(devices27, 'active', 6);
+    assertNoOverlaps(layout5);
+    assertNoOverlaps(layout6);
+    const salon6Clients = layout6.nodes.filter((n) => n.parentId === 'salon');
+    assert.equal(new Set(salon6Clients.map((n) => n.x)).size, 6);
+    assert.equal(new Set(salon6Clients.map((n) => n.y)).size, 3);
+    assert.ok(layout6.height < layout5.height);
+
+    for (const limit of [3, 4, 5, 6, 7, 8]) {
+      const l27 = computeNetworkLayout(devices27, 'active', limit);
+      assertNoOverlaps(l27);
+    }
+
+    const devices50: Device[] = [];
+    for (let i = 0; i < 6; i++) {
+      devices50.push(makeDevice({ id: `eth-${i}`, name: `Eth-${i}`, connection: 'ethernet' }));
+    }
+    devices50.push(
+      makeDevice({ id: 'rep-1', name: 'Rep-1', connection: 'ethernet', isRepeater: true }),
+      makeDevice({ id: 'rep-2', name: 'Rep-2', connection: 'wifi', isRepeater: true }),
+      makeDevice({
+        id: 'rep-3-daisy',
+        name: 'Rep-3-Mesh',
+        connection: 'wifi',
+        isRepeater: true,
+        parentId: 'rep-1',
+      })
+    );
+    for (let i = 0; i < 14; i++) {
+      devices50.push(makeDevice({ id: `r1-c-${i}`, name: `R1-Client-${i}`, parentId: 'rep-1' }));
+    }
+    for (let i = 0; i < 9; i++) {
+      devices50.push(makeDevice({ id: `r2-c-${i}`, name: `R2-Client-${i}`, parentId: 'rep-2' }));
+    }
+    for (let i = 0; i < 4; i++) {
+      devices50.push(makeDevice({ id: `r3-c-${i}`, name: `R3-Client-${i}`, parentId: 'rep-3-daisy' }));
+    }
+    for (let i = 0; i < 14; i++) {
+      devices50.push(makeDevice({ id: `dw-${i}`, name: `Direct-Wifi-${i}`, connection: 'wifi' }));
+    }
+
+    for (const limit of [3, 4, 5, 6, 7, 8]) {
+      const l50 = computeNetworkLayout(devices50, 'all', limit);
+      assertNoOverlaps(l50);
+      assert.equal(l50.nodes.length, 50);
+    }
+  });
+
+  it('computes responsive row column limits based on container dimensions', () => {
+    assert.equal(getNetworkColumnLimit(0, 0), 5);
+    assert.equal(getNetworkColumnLimit(390, 714), 3);
+    assert.equal(getNetworkColumnLimit(768, 894), 3);
+    assert.equal(getNetworkColumnLimit(960, 950), 4);
+    assert.equal(getNetworkColumnLimit(1024, 638), 5);
+    assert.equal(getNetworkColumnLimit(1920, 820), 6);
+    assert.equal(getNetworkColumnLimit(2560, 1180), 8);
+    assert.equal(getNetworkColumnLimit(3440, 1180), 8);
   });
 });
