@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { computeDailyAvailability } from '../dailyAvailability.js';
+import { computeDailyAvailability, describeOutages } from '../dailyAvailability.js';
 import type { OutageHistory } from '../outageSummary.js';
 
 const MIN = 60_000;
@@ -90,5 +90,48 @@ describe('computeDailyAvailability', () => {
     );
     assert.equal(day(s, '2026-12-15').boxOnly, true);
     assert.equal(day(s, '2026-12-15').coveredMs, 7 * HOUR);
+  });
+});
+
+describe('outage summary under the grid', () => {
+  it('says there is no outage over the known days', () => {
+    const s = computeDailyAvailability(history(), NOW);
+    assert.equal(s.outages, 0);
+    assert.equal(s.lastOutage, null);
+    assert.deepEqual(describeOutages(s), { total: 'Aucune coupure sur 2 j relevés', last: null });
+  });
+
+  it('counts a restart and its internet outage once, and gives the last one', () => {
+    const s = computeDailyAvailability(
+      history({
+        events: [
+          { kind: 'box_reboot', lastSeenAt: at(17, 3, 43), bootAt: at(17, 3, 44), at: at(17, 3, 45) },
+          { kind: 'wan_down', from: at(17, 3, 44), to: at(17, 3, 45) },
+          { kind: 'wan_down', from: at(16, 10, 0), to: at(16, 10, 30) }
+        ]
+      }),
+      NOW
+    );
+    assert.equal(s.outages, 2);
+    assert.equal(s.downMs, 32 * MIN);
+    assert.deepEqual(s.lastOutage, { from: at(17, 3, 43), to: at(17, 3, 45), ongoing: false });
+    const text = describeOutages(s);
+    assert.equal(text.total, '2 coupures sur 2 j relevés · 32 min au total');
+    assert.match(text.last!, /^Dernière : .+ à 03:43 · 2 min$/);
+  });
+
+  it('shows an internet outage still going on', () => {
+    const s = computeDailyAvailability(history({ wanDownSince: at(17, 11, 0) }), NOW);
+    assert.deepEqual(s.lastOutage, { from: at(17, 11, 0), to: NOW, ongoing: true });
+    assert.match(describeOutages(s).last!, /^En cours depuis le .+ à 11:00$/);
+  });
+
+  it('leaves out outages older than the days shown', () => {
+    const s = computeDailyAvailability(
+      history({ monitoringSince: at(1, 0) - 40 * 24 * HOUR, events: [{ kind: 'wan_down', from: at(1, 0) - 35 * 24 * HOUR, to: at(1, 0) - 35 * 24 * HOUR + HOUR }] }),
+      NOW
+    );
+    assert.equal(s.outages, 0);
+    assert.equal(describeOutages(s).total, 'Aucune coupure sur 30 j');
   });
 });
