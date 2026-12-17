@@ -40,6 +40,7 @@ import { useLanStore } from '../stores/lanStore';
 import { useUptimeStore } from '../stores/uptimeStore';
 import { useCapabilitiesStore } from '../stores/capabilitiesStore';
 import { DeviceTypeIcon } from '../components/ui/DeviceTypeIcon';
+import { OutageHistory } from '../components/widgets/OutageHistory';
 import { formatSpeed, formatBitrate } from '../utils/constants';
 import { DEVICE_TYPE_LABELS } from '../utils/deviceTypes';
 import { buildWifiBandSummary } from '../utils/wifiBands';
@@ -1158,6 +1159,8 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({ onBack }) => {
               </ResponsiveContainer>
             </div>
           </div>
+
+          <OutageHistory />
 
           {/* Connected Devices Summary */}
           <div className="bg-[#121212] rounded-xl p-6 border border-gray-800">

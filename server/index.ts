@@ -10,6 +10,7 @@ import { FreeboxApiService } from './services/freeboxApi.js';
 import { requireDashboardAuth, dashboardAuthRouter, setProxyTrust } from './middleware/dashboardAuth.js';
 import { connectionWebSocket } from './services/connectionWebSocket.js';
 import { freeboxNativeWebSocket } from './services/freeboxNativeWebSocket.js';
+import { outageMonitor } from './services/outageMonitor.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -183,6 +184,9 @@ server.on('upgrade', (request, socket, head) => {
 
 // Initialize WebSocket server (our internal dashboard WS)
 connectionWebSocket.init(server);
+
+// Record box restarts and outages even when no browser is open
+outageMonitor.start();
 
 // Start server
 const port = config.port;

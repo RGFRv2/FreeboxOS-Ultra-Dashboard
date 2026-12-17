@@ -349,6 +349,16 @@ export class FreeboxApiService {
         };
     }
 
+    /**
+     * Forgets the session token if it is still the one that failed, without
+     * calling the box: a newer session opened meanwhile is left alone.
+     */
+    dropSession(failedToken: string | null): void {
+        if (failedToken !== null && this.sessionToken === failedToken) {
+            this.sessionToken = null;
+        }
+    }
+
     // Logout
     async logout(): Promise<void> {
         if (this.sessionToken) {
@@ -391,7 +401,7 @@ export class FreeboxApiService {
     // ==================== SYSTEM ====================
 
     // Get API version info (no auth required) - includes box model name
-    async getApiVersion(): Promise<FreeboxApiResponse> {
+    async getApiVersion(silent = false): Promise<FreeboxApiResponse> {
         const url = `${this.baseUrl}${API_ENDPOINTS.API_VERSION}`;
         try {
             const controller = new AbortController();
@@ -404,7 +414,7 @@ export class FreeboxApiService {
             // api_version endpoint returns data directly, not wrapped in {success, result}
             return {success: true, result: data};
         } catch (error) {
-            console.error('[FreeboxAPI] Failed to get API version:', error);
+            if (!silent) console.error('[FreeboxAPI] Failed to get API version:', error);
             return {success: false, msg: 'Failed to get API version'};
         }
     }
@@ -414,8 +424,8 @@ export class FreeboxApiService {
         return this.versionInfo;
     }
 
-    async getSystemInfo(): Promise<FreeboxApiResponse> {
-        const result = await this.request('GET', API_ENDPOINTS.SYSTEM);
+    async getSystemInfo(silent = false): Promise<FreeboxApiResponse> {
+        const result = await this.request('GET', API_ENDPOINTS.SYSTEM, undefined, true, silent);
         // console.log('[FreeboxAPI] System info result:', JSON.stringify(result, null, 2));
         return result;
     }
@@ -440,8 +450,8 @@ export class FreeboxApiService {
 
     // ==================== CONNECTION ====================
 
-    async getConnectionStatus(): Promise<FreeboxApiResponse> {
-        return this.request('GET', API_ENDPOINTS.CONNECTION);
+    async getConnectionStatus(silent = false): Promise<FreeboxApiResponse> {
+        return this.request('GET', API_ENDPOINTS.CONNECTION, undefined, true, silent);
     }
 
     async getConnectionConfig(): Promise<FreeboxApiResponse> {
