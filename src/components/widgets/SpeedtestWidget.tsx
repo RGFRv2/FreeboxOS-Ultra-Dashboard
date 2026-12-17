@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, RefreshCw, Info, Wifi, Zap, Clock } from 'lucide-re
 import { SparkLine } from './SparkLine';
 import { Tooltip } from '../ui/Tooltip';
 import { api } from '../../api/client';
+import { formatConnectionLabel } from '../../utils/connectionLabel';
 
 interface BandwidthInfo {
   downloadMax: number; // Gbps
@@ -105,7 +106,7 @@ export const SpeedtestWidget: React.FC = () => {
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2 text-xs text-gray-500">
           <Wifi size={14} className={bandwidthInfo?.state === 'up' ? 'text-emerald-400' : 'text-gray-500'} />
-          <span>{bandwidthInfo?.type ?? '--'} {bandwidthInfo?.media ?? ''}</span>
+          <span>{bandwidthInfo ? formatConnectionLabel(bandwidthInfo.type, bandwidthInfo.media) : '--'}</span>
         </div>
         <button
           onClick={fetchAllData}
