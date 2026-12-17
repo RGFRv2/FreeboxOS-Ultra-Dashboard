@@ -313,7 +313,8 @@ export class FreeboxApiService {
         await this.getChallenge();
 
         if (!this.challenge) {
-            throw new Error('No challenge available');
+            // Seen while the box boots: it answers before its login service is ready
+            throw freeboxAuthError('invalid_response', undefined, 'No challenge available');
         }
 
         const password = this.computePassword(this.challenge);
