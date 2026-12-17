@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { cbiIcons } from '../../generated/cbiIcons.js';
 import { LOGO_BACKGROUNDS, contrastRatio } from '../brandColor.js';
 import { BRANDS, autoIconNames, brandOf, brandOfIcon } from '../brandIcons.js';
-import { THEME_ICON_COLOR, deviceLogoView, readableBrandColor } from '../brandLogo.js';
+import { THEME_ICON_COLOR, deviceLogoView, iconColor, readableBrandColor } from '../brandLogo.js';
 import type { Device } from '../../types/index.js';
 
 const device = (vendor: string, name = 'Appareil test', extra: Partial<Device> = {}): Device => ({
@@ -70,4 +70,27 @@ test('every automatic icon is bundled and drawn readably, in its brand color or 
   assert.equal(brandOf('constructor'), undefined);
   assert.equal(brandOfIcon('homepod')?.title, 'Apple');
   assert.equal(brandOfIcon('constructor'), undefined);
+});
+
+test('icons chosen in the search: bundled when possible, in the chosen color', () => {
+  const phone = device('Apple, Inc.');
+  const homepod = deviceLogoView('', phone, 'icon:cbi:homepod');
+  assert.ok(homepod.kind === 'icon' && homepod.name === 'homepod');
+  assert.equal(homepod.color, readableBrandColor(BRANDS['apple.com'].hex));
+  for (const background of LOGO_BACKGROUNDS) assert.ok(contrastRatio(homepod.color, background) >= 3);
+  const themed = deviceLogoView('', phone, 'icon:cbi:homepod:theme');
+  assert.equal(themed.kind === 'icon' && themed.color, THEME_ICON_COLOR);
+  // A custom color is drawn as chosen, even with a low contrast.
+  const custom = deviceLogoView('', phone, 'icon:cbi:samsung:#101010');
+  assert.equal(custom.kind === 'icon' && custom.color, '#101010');
+  // Not bundled: fetched by name, gray without a known brand.
+  assert.deepEqual(deviceLogoView(KEY, phone, 'icon:cbi:xbox'), { kind: 'remote', set: 'cbi', name: 'xbox', color: THEME_ICON_COLOR });
+  assert.deepEqual(deviceLogoView(KEY, phone, 'icon:cbi:ring-doorbell-pro:#a1b2c3'),
+    { kind: 'remote', set: 'cbi', name: 'ring-doorbell-pro', color: '#a1b2c3' });
+  assert.equal(iconColor('brand', 'constructor'), THEME_ICON_COLOR);
+  assert.equal(iconColor('brand', 'tplink-router'), readableBrandColor('#4ACBD6'));
+  // Never "icon:<slug>" nor other sets: those are plain logo.dev-less choices, so generic.
+  for (const choice of ['icon:apple', 'icon:simple-icons:apple', 'icon:mdi:doorbell']) {
+    assert.deepEqual(deviceLogoView('', phone, choice), { kind: 'generic' });
+  }
 });

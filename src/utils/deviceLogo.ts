@@ -1,6 +1,7 @@
 import type { Device } from '../types';
 import { logoUrl } from './logoDev';
 import { inferLogoDomain } from './logoInference';
+import { isIconName, isIconSet, type IconSet } from './iconSvg';
 
 export function logoKey(device: Pick<Device, 'id' | 'mac'>) {
   const mac = device.mac?.replace(/[:-]/g, '').toLowerCase();
@@ -20,9 +21,39 @@ export function isLocalLogo(value: string) {
 
 export type LogoPreferences = Record<string, string>;
 
+// Color of a chosen icon: the brand color when known (made readable), the theme gray,
+// or a custom color drawn as is.
+export type IconColor = 'brand' | 'theme' | `#${string}`;
+export interface IconChoice {
+  set: IconSet;
+  name: string;
+  color: IconColor;
+}
+
+export function normalizeHexColor(value: unknown): `#${string}` | null {
+  return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? `#${value.slice(1).toLowerCase()}` : null;
+}
+
+// An icon picked in the search is stored as "icon:cbi:<name>" (brand color, or the theme
+// gray when the icon has none), "icon:cbi:<name>:theme" or "icon:cbi:<name>:#rrggbb".
+const ICON_CHOICE = /^icon:([a-z-]{1,16}):([a-z0-9-]{1,64})(?::(theme|#[0-9a-f]{6}))?$/;
+
+export function parseIconChoice(value: unknown): IconChoice | null {
+  if (typeof value !== 'string' || value.length > 100) return null;
+  const match = ICON_CHOICE.exec(value);
+  if (!match || !isIconSet(match[1]) || !isIconName(match[2])) return null;
+  return { set: match[1], name: match[2], color: (match[3] ?? 'brand') as IconColor };
+}
+
+export function formatIconChoice(choice: IconChoice) {
+  const color = choice.color === 'brand' || choice.color === 'theme' ? choice.color : normalizeHexColor(choice.color);
+  if (!isIconSet(choice.set) || !isIconName(choice.name) || !color) return '';
+  return `icon:${choice.set}:${choice.name}` + (color === 'brand' ? '' : ':' + color);
+}
+
 export function isSharedLogo(value: unknown): value is string {
   return typeof value === 'string' && (value === 'generic' || value === 'auto' ||
-    (value.length > 0 && value === normalizeDomain(value)));
+    parseIconChoice(value) !== null || (value.length > 0 && value === normalizeDomain(value)));
 }
 
 export function resolveLogo(preferences: LogoPreferences, key: string, local?: string | null) {

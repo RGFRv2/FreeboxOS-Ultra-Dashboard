@@ -1,8 +1,9 @@
 import type { Device } from '../types';
 import { cbiIcons, type CbiIcon } from '../generated/cbiIcons';
 import { readableLogoColor } from './brandColor';
-import { brandOf, own } from './brandIcons';
-import { deviceLogoSource, isLocalLogo } from './deviceLogo';
+import { brandOf, brandOfIcon, own } from './brandIcons';
+import { deviceLogoSource, isLocalLogo, parseIconChoice, type IconChoice, type IconColor } from './deviceLogo';
+import type { IconSet } from './iconSvg';
 import { inferLogoDomain } from './logoInference';
 import { inferProductIcon } from './productInference';
 
@@ -10,10 +11,13 @@ export type DeviceLogoView =
   | { kind: 'image'; src: string }
   // custom-brand-icons icon bundled with the page, drawn inline from its paths.
   | { kind: 'icon'; name: string; title: string; icon: CbiIcon; color: string }
+  // Icon chosen in the search but not bundled: fetched from /api/icons by the component.
+  | { kind: 'remote'; set: IconSet; name: string; color: string }
   | { kind: 'generic' };
 
 const GENERIC: DeviceLogoView = { kind: 'generic' };
-// Icons of brands without a known color: the light gray of the type icons.
+// Icons of brands without a known color, and the "theme" color of chosen icons: the light
+// gray of the type icons.
 export const THEME_ICON_COLOR = '#E5E7EB';
 const colors = new Map<string, string>();
 
@@ -23,6 +27,27 @@ export function readableBrandColor(hex: string | undefined) {
   let color = colors.get(hex);
   if (!color) colors.set(hex, color = readableLogoColor(hex));
   return color;
+}
+
+// Brand color of a cbi icon used by the automatic logo, if its brand has one.
+export function iconBrandHex(name: string) {
+  return brandOfIcon(name)?.hex;
+}
+
+// Color to draw a chosen icon with: the brand color is made readable on the dark cards
+// (theme gray without one), a custom color is used as chosen.
+export function iconColor(color: IconColor, name: string) {
+  if (color === 'theme') return THEME_ICON_COLOR;
+  if (color === 'brand') return readableBrandColor(iconBrandHex(name));
+  return color;
+}
+
+// A chosen icon: drawn from the bundle when it is there, otherwise fetched by name.
+export function iconChoiceView(choice: IconChoice): DeviceLogoView {
+  const color = iconColor(choice.color, choice.name);
+  const icon = own(cbiIcons, choice.name);
+  if (icon) return { kind: 'icon', name: choice.name, title: brandOfIcon(choice.name)?.title ?? choice.name, icon, color };
+  return { kind: 'remote', set: choice.set, name: choice.name, color };
 }
 
 function cbiView(name: string | null | undefined, domain: string | null): DeviceLogoView | null {
@@ -47,10 +72,13 @@ export function autoIconView(device: Device | undefined): DeviceLogoView | null 
 
 // What to draw for a logo choice. Automatic: bundled product icon, then bundled brand
 // logo, then logo.dev when a valid public key is set, then the generic type icon.
-// Explicit choices keep their meaning: a local image, a logo.dev domain or the generic icon.
+// Explicit choices keep their meaning: a local image, a chosen icon ("icon:cbi:<name>"),
+// a logo.dev domain or the generic icon.
 export function deviceLogoView(token: string, device: Device | undefined, choice: string): DeviceLogoView {
   if (isLocalLogo(choice)) return { kind: 'image', src: choice };
   if (choice === 'generic') return GENERIC;
+  const picked = parseIconChoice(choice);
+  if (picked) return iconChoiceView(picked);
   if (choice === 'auto') {
     const icon = autoIconView(device);
     if (icon) return icon;
