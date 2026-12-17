@@ -8,6 +8,23 @@
   #dashboard-update + div > div > .sticky.top-0 { top: 3rem; }
 }
 
+/* Phones: room for the bottom navigation, a full-height network map and
+   inputs large enough that iOS does not zoom on focus. The update banner is
+   h-16 (64px) on small screens, hence the extra offset when it is shown. */
+@media (max-width: 767px) {
+  .mobile-nav { padding-bottom: max(6px, env(safe-area-inset-bottom)); }
+  .network-canvas { height: calc(100dvh - 128px - env(safe-area-inset-bottom)) !important; }
+  #dashboard-update + div .network-canvas { height: calc(100dvh - 192px - env(safe-area-inset-bottom)) !important; }
+  .network-canvas button { min-width: 40px; min-height: 40px; }
+  #root main > .grid > div { min-width: 0; }
+  input:not([type=checkbox]):not([type=radio]), select, textarea { font-size: 16px; }
+}
+
+/* Touch screens have no hover: show the controls that only appear on hover. */
+@media (hover: none), (pointer: coarse) {
+  .group .opacity-0.group-hover\:opacity-100 { opacity: 1; }
+}
+
 /* Custom scrollbar for dark theme */
 ::-webkit-scrollbar {
   width: 6px;

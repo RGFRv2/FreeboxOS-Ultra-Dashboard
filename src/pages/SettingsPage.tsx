@@ -72,7 +72,7 @@ const SettingRow: React.FC<{
   description?: string;
   children: React.ReactNode;
 }> = ({ label, description, children }) => (
-  <div className="flex items-center justify-between py-4 border-b border-gray-800 last:border-b-0">
+  <div className="flex flex-wrap gap-y-2 items-center justify-between py-4 border-b border-gray-800 last:border-b-0">
     <div className="flex-1">
       <h4 className="text-sm font-medium text-white">{label}</h4>
       {description && <p className="text-xs text-gray-500 mt-0.5">{description}</p>}
@@ -576,7 +576,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onBack }) => {
 
       <main className="max-w-[1920px] mx-auto px-4 py-6 pb-24">
         {/* Tabs */}
-        <div className="flex items-center gap-2 mb-6 overflow-x-auto pb-2">
+        <div className="flex items-center gap-2 mb-6 overflow-x-auto pb-2 [&>button]:shrink-0">
           {tabs.map((tab) => {
             const Icon = tab.icon;
             return (

@@ -1,3 +1,4 @@
+import { wifiSignal } from '../../utils/wifiSignal';
 import { repeaterLink, useDeviceModal } from '../modals/DeviceModal';
 import React from 'react';
 import {
@@ -87,7 +88,7 @@ export const DevicesList: React.FC<DevicesListProps> = ({ devices }) => {
                 </span>
                 <div className="flex items-center gap-2">
                   {dev.ip && (
-                    <span className="text-[10px] text-gray-600 font-mono">{dev.ip}</span>
+                    <span className="text-[10px] text-gray-400 md:text-gray-600 font-mono">{dev.ip}</span>
                   )}
                   {parentDevice && (
                     <span
@@ -109,7 +110,7 @@ export const DevicesList: React.FC<DevicesListProps> = ({ devices }) => {
               <div className="flex items-center gap-2">
                 {/* Speed indicators (only show if there's traffic) */}
                 {(rateDown > 0 || rateUp > 0) && (
-                  <div className="flex items-center gap-1.5 text-[10px] font-mono tabular-nums whitespace-nowrap text-gray-500">
+                  <div className="hidden md:flex items-center gap-1.5 text-[10px] font-mono tabular-nums whitespace-nowrap text-gray-500">
                     <span className={`flex items-center gap-0.5 ${rateDown > 0 ? 'text-blue-400' : ''}`}>
                       <ArrowDown size={10} className="text-blue-400" />
                       {formatSpeed(rateDown)}
@@ -127,11 +128,15 @@ export const DevicesList: React.FC<DevicesListProps> = ({ devices }) => {
                     : 'bg-emerald-500/10 text-emerald-400'
                 }`}>
                   {dev.connection === 'unknown' ? null : dev.connection === 'wifi' ? (
-                    <Signal size={12} />
+                    <>
+                      <Signal size={12} className="hidden md:block" />
+                      <Signal size={16} className={`md:hidden ${wifiSignal(dev.accessPoint?.signal)?.color ?? ''}`} />
+                    </>
                   ) : (
                     <Cable size={12} />
                   )}
-                  <span>{dev.isRepeater ? repeaterLink(dev) : dev.connection === 'wifi' ? 'WiFi' : 'Eth'}</span>
+                  <span className="md:hidden">{dev.connection === 'wifi' ? wifiSignal(dev.accessPoint?.signal)?.label ?? 'Wi-Fi' : dev.connection === 'ethernet' ? 'Eth' : '?'}</span>
+                  <span className="hidden md:inline">{dev.isRepeater ? repeaterLink(dev) : dev.connection === 'wifi' ? 'WiFi' : 'Eth'}</span>
                 </div>
               </div>
             ) : (

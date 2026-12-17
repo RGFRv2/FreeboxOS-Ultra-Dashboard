@@ -359,7 +359,7 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({ onBack }) => {
       {/* Header */}
       <header className="sticky top-0 z-40 bg-[#0a0a0a]/95 backdrop-blur-sm border-b border-gray-800">
         <div className="max-w-[1920px] mx-auto px-4 py-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-4">
               <button
                 onClick={onBack}
@@ -400,12 +400,15 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({ onBack }) => {
 
       <div className="p-4 md:p-6 max-w-[1920px] mx-auto space-y-6">
       {/* Tab Navigation */}
-      <div className="flex gap-2 border-b border-gray-800 pb-2">
+      {/* Four columns on phones: a scrolling row swallowed the first tap on iOS */}
+      <div className="grid grid-cols-4 gap-1 sm:flex sm:gap-2 border-b border-gray-800 pb-2">
         {tabs.map(tab => (
           <button
             key={tab.id}
             onClick={() => setActiveTab(tab.id)}
-            className={`flex items-center gap-2 px-4 py-2 rounded-t-lg transition-colors ${
+            // Switch on touch release: Safari on iPhone sometimes dropped the click of the first tap
+            onPointerUp={e => { if (e.pointerType !== 'mouse') setActiveTab(tab.id); }}
+            className={`flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 px-1 sm:px-4 py-2 rounded-t-lg text-xs sm:text-base text-center leading-tight transition-colors ${
               activeTab === tab.id
                 ? 'bg-[#1a1a1a] text-white border-b-2 border-blue-500'
                 : 'text-gray-500 hover:text-gray-300'
@@ -894,7 +897,7 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({ onBack }) => {
                               </div>
                               <span className="text-[10px] font-mono text-gray-500 whitespace-nowrap shrink-0">
                                 {quality
-                                  ? <span title={quality.title} className={quality.color}>{quality.label}</span>
+                                  ? <span title={quality.title} className={quality.color}>{quality.label}<span className="md:hidden"> · {dev.accessPoint?.signal} dBm</span></span>
                                   : dev.ip || ''}
                               </span>
                             </div>

@@ -1049,7 +1049,7 @@ export const FilesPage: React.FC<FilesPageProps> = ({ onBack, initialTab, initia
       <main className="max-w-[1920px] mx-auto px-4 py-6 pb-24">
         {/* Tabs */}
         <div className="flex items-center justify-between mb-6 border-b border-gray-800">
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-x-1 sm:gap-x-4 [&>button]:px-2 sm:[&>button]:px-4">
             <button
               onClick={() => setActiveTab('files')}
               className={`px-4 py-3 text-sm font-medium transition-colors border-b-2 -mb-px ${
