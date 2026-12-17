@@ -30,5 +30,15 @@ test('network defaults and individual overrides survive restart without storing 
     assert.throws(() => second.save('default', invalid));
   }
   assert.throws(() => second.save('default', 'inherit'));
+  for (const choice of ['icon:cbi:aqara-g4', 'icon:cbi:homepod:theme', 'icon:cbi:sonos-beam:#a1b2c3']) {
+    second.save(key, choice);
+    assert.equal(resolveLogo(new LogoStore(dir).preferences, key), choice);
+  }
+  // Only cbi icons, lowercase names and colors; no "icon:<slug>" shorthand.
+  for (const invalid of ['icon:sonos', 'icon:mdi:home', 'icon:simple-icons:apple', 'icon:fa:home', 'icon:cbi:Home',
+    'icon:cbi:home:#A1B2C3', 'icon:cbi:home:red', 'icon:cbi:../x', 'icon:cbi:home:brand']) {
+    assert.throws(() => second.save(key, invalid), invalid);
+  }
+  second.save(key, 'inherit');
   assert.deepEqual(JSON.parse(readFileSync(join(dir, '.device-logos.json'), 'utf8')), { default: 'apple.com' });
 });

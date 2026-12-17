@@ -1,7 +1,12 @@
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
+import { api } from '../../api/client';
 import { logoUrl as buildLogoUrl, publicLogoToken } from '../../utils/logoDev';
 import { useLanStore } from '../../stores/lanStore';
-import { logoKey, normalizeDomain, isLocalLogo, resolveLogo } from '../../utils/deviceLogo';
+import { logoKey, isLocalLogo, resolveLogo } from '../../utils/deviceLogo';
+import { deviceLogoView, type DeviceLogoView } from '../../utils/brandLogo';
+import type { IconData, IconNode, IconSet } from '../../utils/iconSvg';
+import { peekRemoteIcon, requestRemoteIcon, subscribeRemoteIcons } from '../../utils/remoteIcons';
+import { brandDomains } from '../../utils/logoInference';
 import { DeviceTypeIcon } from './DeviceTypeIcon';
 import type { Device } from '../../types';
 
@@ -12,84 +17,7 @@ const token = publicLogoToken(
 );
 export const logoUrl = (domain: string, light = false) => buildLogoUrl(token, domain, light);
 
-// Domains that look better with theme=light (dark logos on dark bg)
-const LIGHT_THEME_DOMAINS = new Set(['apple.com', 'samsung.com']);
-
-const BRAND_MAP: [RegExp, string][] = [
-  [/apple|iphone|ipad|macbook|mac-?mini|mac-?pro|mac-?studio|imac|airpods|homepod|apple\s?tv/, 'apple.com'],
-  [/samsung|galaxy/,       'samsung.com'],
-  [/google|pixel|nest|chromecast/, 'google.com'],
-  [/huawei/,               'huawei.com'],
-  [/honor/,                'honor.com'],
-  [/xiaomi|redmi|poco/,    'xiaomi.com'],
-  [/oneplus/,              'oneplus.com'],
-  [/sony|playstation|ps[45]/, 'sony.com'],
-  [/microsoft|xbox|surface/, 'microsoft.com'],
-  [/nintendo|switch/,      'nintendo.com'],
-  [/raspberry|pi[0-9]/,    'raspberrypi.com'],
-  [/docker/,               'docker.com'],
-  [/proxmox/,              'proxmox.com'],
-  [/synology/,             'synology.com'],
-  [/qnap/,                 'qnap.com'],
-  [/ubiquiti|unifi|usw|uap/, 'ui.com'],
-  [/tp-?link|archer|deco/, 'tp-link.com'],
-  [/netgear/,              'netgear.com'],
-  [/asus/,                 'asus.com'],
-  [/dell/,                 'dell.com'],
-  [/hp\b|hewlett/,         'hp.com'],
-  [/lenovo|thinkpad/,      'lenovo.com'],
-  [/fujitsu/,              'fujitsu.com'],
-  [/epson/,                'epson.com'],
-  [/brother/,              'brother.com'],
-  [/canon/,                'canon.com'],
-  [/roborock/,             'roborock.com'],
-  [/irobot|roomba/,        'irobot.com'],
-  [/dreame/,               'dreametech.com'],
-  [/aqara/,                'aqara.com'],
-  [/reolink/,              'reolink.com'],
-  [/hikvision/,            'hikvision.com'],
-  [/ezviz/,                'ezviz.com'],
-  [/eufy/,                 'eufy.com'],
-  [/\bring\b/,             'ring.com'],
-  [/arlo/,                 'arlo.com'],
-  [/somfy/,                'somfy.com'],
-  [/shelly/,               'shelly.com'],
-  [/netatmo/,              'netatmo.com'],
-  [/tuya/,                 'tuya.com'],
-  [/\btado\b/,             'tado.com'],
-  [/legrand/,              'legrand.com'],
-  [/enedis|linky/,         'enedis.fr'],
-  [/nvidia|shield/,        'nvidia.com'],
-  [/amazon|alexa|echo|kindle|fire\s?tv/, 'amazon.com'],
-  [/sonos/,                'sonos.com'],
-  [/philips|hue/,          'philips.com'],
-  [/lg\b/,                 'lg.com'],
-  [/bose/,                 'bose.com'],
-  [/roku/,                 'roku.com'],
-  [/tesla/,                'tesla.com'],
-  [/immich/,               'immich.app'],
-  [/tailscale/,            'tailscale.com'],
-  [/plex/,                 'plex.tv'],
-  [/jellyfin/,             'jellyfin.org'],
-  [/home-?assistant|hass/, 'home-assistant.io'],
-  [/freebox|free\.fr/,     'free.fr'],
-];
-export const brandDomains = BRAND_MAP.map(([, domain]) => domain).sort();
-
-// Map device name / vendor / type to a logo.dev domain
-export function getLogoDomain(name: string, vendor?: string, type?: string): string | null {
-  const lower = `${name} ${vendor || ''}`.toLowerCase();
-
-  for (const [re, domain] of BRAND_MAP) {
-    if (re.test(lower)) return domain;
-  }
-
-  // Fallback by device type
-  if (type === 'tv') return 'samsung.com';
-  if (type === 'car') return 'tesla.com';
-
-  return null;
-}
+export { brandDomains };
 
 export const hasLogoToken = Boolean(token);
 
@@ -118,23 +46,74 @@ export function saveLocalLogo(device: Device, image: string | null) {
   window.dispatchEvent(new Event('device-logo-change'));
 }
 
-export function deviceLogoUrl(device: Device | undefined, choice: string) {
-  if (isLocalLogo(choice)) return choice;
-  const domain = choice === 'auto'
-    ? !device || device.isRepeater ? null : getLogoDomain(device.name, device.vendor, device.type)
-    : normalizeDomain(choice);
-  return domain ? logoUrl(domain, LIGHT_THEME_DOMAINS.has(domain)) : '';
+export function deviceLogoChoiceView(device: Device | undefined, choice: string) {
+  return deviceLogoView(token, device, choice);
 }
+
+// Bundled icon, drawn inline from its path data: no request, no innerHTML.
+export function BundledIconSvg({ view, size, label }: {
+  view: Extract<DeviceLogoView, { kind: 'icon' }>; size: number; label?: string;
+}) {
+  const { icon, color } = view;
+  return <svg viewBox={`0 0 ${icon.width} ${icon.height}`} width={size} height={size} fill={color}
+    fillRule={icon.rule} role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true}
+    focusable="false" className="shrink-0 select-none pointer-events-none">
+    {icon.paths.map((d, index) => <path key={index} d={d} />)}
+  </svg>;
+}
+
+// Shapes of an icon from /api/icons, already filtered by parseIconBody: each one becomes a
+// React element with allowed attributes only (no innerHTML).
+export function IconNodesSvg({ nodes, width, height, color, size, label }: {
+  nodes: IconNode[]; width: number; height: number; color: string; size: number; label?: string;
+}) {
+  return <svg viewBox={`0 0 ${width} ${height}`} width={size} height={size} fill="currentColor" style={{ color }}
+    role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true}
+    focusable="false" className="shrink-0 select-none pointer-events-none">
+    {nodes.map((node, index) => React.createElement(node.tag, { key: index, ...node.props }))}
+  </svg>;
+}
+
+async function fetchIcon(set: IconSet, name: string) {
+  const response = await api.get<IconData>(`/api/icons/${set}/${name}`);
+  return response.success && response.result ? response.result : null;
+}
+
+// State of an icon from /api/icons, loaded on first use.
+export function useRemoteIcon(set: IconSet, name: string) {
+  const state = useSyncExternalStore(subscribeRemoteIcons, () => peekRemoteIcon(set, name));
+  useEffect(() => { requestRemoteIcon(set, name, fetchIcon); }, [set, name, state?.status]);
+  return state ?? { status: 'loading' as const };
+}
+
+// A chosen icon outside the bundle, loaded from the server; the fallback (generic icon)
+// is shown if it cannot be loaded.
+export function RemoteIconSvg({ view, size, label, fallback }: {
+  view: Extract<DeviceLogoView, { kind: 'remote' }>; size: number; label?: string; fallback: React.ReactNode;
+}) {
+  const state = useRemoteIcon(view.set, view.name);
+  if (state.status === 'error') return <>{fallback}</>;
+  if (state.status === 'loading') return <span aria-hidden="true" className="inline-block shrink-0" style={{ width: size, height: size }} />;
+  const { icon } = state;
+  return <IconNodesSvg nodes={icon.nodes} width={icon.width} height={icon.height} size={size}
+    color={view.color} label={label ? icon.name : undefined} />;
+}
+
+// Icons fill their whole box; scaled down to match the padding of the type icons.
+export const iconSize = (size: number) => Math.round(size * 0.86);
 
 export function DeviceLogo({ device, size = 28 }: { device: Device; size?: number }) {
   const local = useLocalLogo(device);
   const choice = useLanStore(state => resolveLogo(state.logos ?? {}, logoKey(device), local));
-  const url = deviceLogoUrl(device, choice);
+  const view = deviceLogoChoiceView(device, choice);
+  const url = view.kind === 'image' ? view.src : '';
   const [failedUrl, setFailedUrl] = useState('');
   useEffect(() => { setFailedUrl(''); }, [url]);
-  if (!url || failedUrl === url) {
-    return <DeviceTypeIcon type={device.type} isRepeater={device.isRepeater} active={device.active} size={size} />;
-  }
+  const generic = <DeviceTypeIcon type={device.type} isRepeater={device.isRepeater} active={device.active} size={size} />;
+  if (view.kind === 'icon') return <BundledIconSvg view={view} size={iconSize(size)} />;
+  if (view.kind === 'remote') return <RemoteIconSvg view={view} size={iconSize(size)} fallback={generic} />;
+  // No brand found, no key, or the image failed to load: show the generic type icon.
+  if (!url || failedUrl === url) return generic;
   return <img key={url} src={url} alt="" width={size} height={size}
     className="object-contain rounded-sm select-none pointer-events-none" draggable={false}
     onError={() => setFailedUrl(url)} loading="lazy" />;
