@@ -59,6 +59,11 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/dist-server ./dist-server
 
+# Repository the image is published from (set by CI), used to look for newer
+# vX.Y.Z tags. Empty for local builds: no update check.
+ARG DASHBOARD_REPOSITORY=
+ENV DASHBOARD_REPOSITORY=$DASHBOARD_REPOSITORY
+
 # Environment variables with defaults
 ENV NODE_ENV=production
 ENV PORT=3000

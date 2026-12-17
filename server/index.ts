@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { publicLogoToken } from '../src/utils/logoDev.js';
 import cors from 'cors';
@@ -13,6 +14,7 @@ import { requireDashboardAuth, dashboardAuthRouter, setProxyTrust } from './midd
 import { connectionWebSocket } from './services/connectionWebSocket.js';
 import { freeboxNativeWebSocket } from './services/freeboxNativeWebSocket.js';
 import { outageMonitor } from './services/outageMonitor.js';
+import { createUpdateCheck } from './services/dashboardUpdates.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -163,9 +165,30 @@ if (process.env.NODE_ENV === 'production') {
   // Read once per container. An explicit empty value disables a baked-in key.
   const runtimeToken = process.env.VITE_LOGO_DEV_TOKEN;
   const template = readFileSync(path.join(distPath, 'index.html'), 'utf8');
-  const html = runtimeToken === undefined ? template : template.replace(
+
+  // Installed version: package.json is copied into the production image.
+  let installed = '';
+  try {
+    installed = String(JSON.parse(readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).version ?? '');
+  } catch {
+    console.warn('[Update] Could not read the installed version from package.json');
+  }
+  // DASHBOARD_REPOSITORY is baked in by CI; empty (local builds) or disabled = no GitHub call.
+  const repository = process.env.DASHBOARD_UPDATE_CHECK === 'false' ? '' : process.env.DASHBOARD_REPOSITORY?.trim() || '';
+  const checkUpdate = createUpdateCheck(repository, installed);
+  // Changes whenever the frontend or the server is redeployed: open tabs offer to reload.
+  const build = createHash('sha256').update(template).update(readFileSync(__filename))
+    .update(installed).digest('hex').slice(0, 20);
+  // Behind requireDashboardAuth like every /api route.
+  app.get('/api/dashboard/version', async (_req, res) => {
+    res.set('Cache-Control', 'no-store').json({ build, update: await checkUpdate() });
+  });
+
+  const html = template.replace(
     '</head>',
-    `<meta name="logo-dev-token" content="${publicLogoToken(runtimeToken)}"></head>`
+    `<meta name="dashboard-build" content="${build}">` +
+    (runtimeToken === undefined ? '' : `<meta name="logo-dev-token" content="${publicLogoToken(runtimeToken)}">`) +
+    '</head>'
   );
   const serveDashboard = (_req: express.Request, res: express.Response) => {
     res.set('Cache-Control', 'no-cache').type('html').send(html);
