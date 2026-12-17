@@ -1626,7 +1626,7 @@ export const TvPage: React.FC<TvPageProps> = ({onBack}) => {
                 )}
 
                 {/* Tabs - Always show Guide tab, others only with disk */}
-                <div className="flex items-center gap-4 mb-6 border-b border-gray-800">
+                <div className="flex flex-wrap items-center gap-x-1 sm:gap-x-4 mb-6 border-b border-gray-800 [&>button]:px-2 sm:[&>button]:px-4">
                     <button
                         onClick={() => setActiveTab('guide')}
                         className={`px-4 py-3 text-sm font-medium transition-colors border-b-2 -mb-px ${
