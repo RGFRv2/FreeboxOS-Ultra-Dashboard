@@ -1,7 +1,8 @@
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { logoUrl as buildLogoUrl, publicLogoToken } from '../../utils/logoDev';
 import { useLanStore } from '../../stores/lanStore';
-import { logoKey, normalizeDomain, isLocalLogo, resolveLogo } from '../../utils/deviceLogo';
+import { deviceLogoSource, logoKey, isLocalLogo, resolveLogo } from '../../utils/deviceLogo';
+import { brandDomains } from '../../utils/logoInference';
 import { DeviceTypeIcon } from './DeviceTypeIcon';
 import type { Device } from '../../types';
 
@@ -12,84 +13,7 @@ const token = publicLogoToken(
 );
 export const logoUrl = (domain: string, light = false) => buildLogoUrl(token, domain, light);
 
-// Domains that look better with theme=light (dark logos on dark bg)
-const LIGHT_THEME_DOMAINS = new Set(['apple.com', 'samsung.com']);
-
-const BRAND_MAP: [RegExp, string][] = [
-  [/apple|iphone|ipad|macbook|mac-?mini|mac-?pro|mac-?studio|imac|airpods|homepod|apple\s?tv/, 'apple.com'],
-  [/samsung|galaxy/,       'samsung.com'],
-  [/google|pixel|nest|chromecast/, 'google.com'],
-  [/huawei/,               'huawei.com'],
-  [/honor/,                'honor.com'],
-  [/xiaomi|redmi|poco/,    'xiaomi.com'],
-  [/oneplus/,              'oneplus.com'],
-  [/sony|playstation|ps[45]/, 'sony.com'],
-  [/microsoft|xbox|surface/, 'microsoft.com'],
-  [/nintendo|switch/,      'nintendo.com'],
-  [/raspberry|pi[0-9]/,    'raspberrypi.com'],
-  [/docker/,               'docker.com'],
-  [/proxmox/,              'proxmox.com'],
-  [/synology/,             'synology.com'],
-  [/qnap/,                 'qnap.com'],
-  [/ubiquiti|unifi|usw|uap/, 'ui.com'],
-  [/tp-?link|archer|deco/, 'tp-link.com'],
-  [/netgear/,              'netgear.com'],
-  [/asus/,                 'asus.com'],
-  [/dell/,                 'dell.com'],
-  [/hp\b|hewlett/,         'hp.com'],
-  [/lenovo|thinkpad/,      'lenovo.com'],
-  [/fujitsu/,              'fujitsu.com'],
-  [/epson/,                'epson.com'],
-  [/brother/,              'brother.com'],
-  [/canon/,                'canon.com'],
-  [/roborock/,             'roborock.com'],
-  [/irobot|roomba/,        'irobot.com'],
-  [/dreame/,               'dreametech.com'],
-  [/aqara/,                'aqara.com'],
-  [/reolink/,              'reolink.com'],
-  [/hikvision/,            'hikvision.com'],
-  [/ezviz/,                'ezviz.com'],
-  [/eufy/,                 'eufy.com'],
-  [/\bring\b/,             'ring.com'],
-  [/arlo/,                 'arlo.com'],
-  [/somfy/,                'somfy.com'],
-  [/shelly/,               'shelly.com'],
-  [/netatmo/,              'netatmo.com'],
-  [/tuya/,                 'tuya.com'],
-  [/\btado\b/,             'tado.com'],
-  [/legrand/,              'legrand.com'],
-  [/enedis|linky/,         'enedis.fr'],
-  [/nvidia|shield/,        'nvidia.com'],
-  [/amazon|alexa|echo|kindle|fire\s?tv/, 'amazon.com'],
-  [/sonos/,                'sonos.com'],
-  [/philips|hue/,          'philips.com'],
-  [/lg\b/,                 'lg.com'],
-  [/bose/,                 'bose.com'],
-  [/roku/,                 'roku.com'],
-  [/tesla/,                'tesla.com'],
-  [/immich/,               'immich.app'],
-  [/tailscale/,            'tailscale.com'],
-  [/plex/,                 'plex.tv'],
-  [/jellyfin/,             'jellyfin.org'],
-  [/home-?assistant|hass/, 'home-assistant.io'],
-  [/freebox|free\.fr/,     'free.fr'],
-];
-export const brandDomains = BRAND_MAP.map(([, domain]) => domain).sort();
-
-// Map device name / vendor / type to a logo.dev domain
-export function getLogoDomain(name: string, vendor?: string, type?: string): string | null {
-  const lower = `${name} ${vendor || ''}`.toLowerCase();
-
-  for (const [re, domain] of BRAND_MAP) {
-    if (re.test(lower)) return domain;
-  }
-
-  // Fallback by device type
-  if (type === 'tv') return 'samsung.com';
-  if (type === 'car') return 'tesla.com';
-
-  return null;
-}
+export { brandDomains };
 
 export const hasLogoToken = Boolean(token);
 
@@ -119,11 +43,7 @@ export function saveLocalLogo(device: Device, image: string | null) {
 }
 
 export function deviceLogoUrl(device: Device | undefined, choice: string) {
-  if (isLocalLogo(choice)) return choice;
-  const domain = choice === 'auto'
-    ? !device || device.isRepeater ? null : getLogoDomain(device.name, device.vendor, device.type)
-    : normalizeDomain(choice);
-  return domain ? logoUrl(domain, LIGHT_THEME_DOMAINS.has(domain)) : '';
+  return deviceLogoSource(token, device, choice);
 }
 
 export function DeviceLogo({ device, size = 28 }: { device: Device; size?: number }) {
@@ -132,6 +52,7 @@ export function DeviceLogo({ device, size = 28 }: { device: Device; size?: numbe
   const url = deviceLogoUrl(device, choice);
   const [failedUrl, setFailedUrl] = useState('');
   useEffect(() => { setFailedUrl(''); }, [url]);
+  // No key, no brand found, or the image failed to load: show the generic type icon.
   if (!url || failedUrl === url) {
     return <DeviceTypeIcon type={device.type} isRepeater={device.isRepeater} active={device.active} size={size} />;
   }

@@ -1,4 +1,6 @@
 import type { Device } from '../types';
+import { logoUrl } from './logoDev';
+import { inferLogoDomain } from './logoInference';
 
 export function logoKey(device: Pick<Device, 'id' | 'mac'>) {
   const mac = device.mac?.replace(/[:-]/g, '').toLowerCase();
@@ -26,4 +28,20 @@ export function isSharedLogo(value: unknown): value is string {
 export function resolveLogo(preferences: LogoPreferences, key: string, local?: string | null) {
   if (local && isLocalLogo(local)) return local;
   return preferences[key] ?? preferences.default ?? 'auto';
+}
+
+// Domains that look better with theme=dark (dark logos on dark bg)
+const LIGHT_THEME_DOMAINS = new Set(['apple.com', 'samsung.com']);
+
+// Image to show for a logo choice, or '' for the generic icon. Without a valid public key
+// (see publicLogoToken) no logo.dev URL is built: only a local image can still be shown.
+// logo.dev only ever receives a brand domain, never a device name, IP or MAC address.
+export function deviceLogoSource(token: string, device: Device | undefined, choice: string) {
+  if (isLocalLogo(choice)) return choice;
+  if (!token || choice === 'generic') return '';
+  const domain = choice === 'auto'
+    ? !device || device.isRepeater ? null
+      : inferLogoDomain(device.logoHints ?? { names: [device.name], vendor: device.vendor })
+    : normalizeDomain(choice);
+  return domain ? logoUrl(token, domain, LIGHT_THEME_DOMAINS.has(domain)) : '';
 }
