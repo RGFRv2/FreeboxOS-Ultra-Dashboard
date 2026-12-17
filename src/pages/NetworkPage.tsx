@@ -13,7 +13,10 @@ import {
   RefreshCw,
   ZoomIn,
   ZoomOut,
-  Maximize
+  Maximize,
+  Search,
+  X,
+  SlidersHorizontal
 } from 'lucide-react';
 import { DeviceLogo, logoUrl } from '../components/ui/DeviceLogo';
 import { useLanStore } from '../stores/lanStore';
@@ -31,6 +34,13 @@ import {
   ISP_HALF_WIDTH,
   type PositionedNode
 } from '../utils/networkLayout';
+import {
+  computeNetworkHighlight,
+  countNetworkFilterOptions,
+  hasActiveSpotlightFilter,
+  type NetworkBandFilter,
+  type NetworkSignalFilter
+} from '../utils/networkHighlight';
 import type { Device } from '../types';
 
 interface NetworkPageProps {
@@ -479,6 +489,12 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
   const { openDevice, modal } = useDeviceModal(devices);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
+  // ──── Spotlight filter & search state ────
+  const [bandFilter, setBandFilter] = useState<NetworkBandFilter | null>(null);
+  const [signalFilter, setSignalFilter] = useState<NetworkSignalFilter | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+
   // ──── Pan & Zoom state ────
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -671,64 +687,59 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
     zoomAtPoint(newZoom, e.clientX, e.clientY);
   }, [zoom, zoomAtPoint]);
 
-  // ──── Highlight computation (ancestors back to Hub/ISP + downstream descendants) ────
-  const activeFocusId = hoveredId ?? selectedId;
+  // ──── Spotlight filters & highlight computation ────
+  const spotlight = useMemo(
+    () => ({ band: bandFilter, signal: signalFilter, query: searchQuery }),
+    [bandFilter, signalFilter, searchQuery]
+  );
+  const filterActive = hasActiveSpotlightFilter(spotlight);
+  const activeFilterCount =
+    (bandFilter ? 1 : 0) + (signalFilter ? 1 : 0) + (searchQuery.trim() ? 1 : 0);
 
-  const { highlightedNodeIds, highlightedEdgeIds } = useMemo(() => {
-    const nodeIds = new Set<string>();
-    const edgeIds = new Set<string>();
-    if (!activeFocusId) {
-      return { highlightedNodeIds: nodeIds, highlightedEdgeIds: edgeIds };
+  const filterCounts = useMemo(
+    () => countNetworkFilterOptions(layout.nodes),
+    [layout.nodes]
+  );
+  const show6ghz = Boolean(capabilities?.wifi6ghz || filterCounts.bands['6GHz'] > 0);
+
+  const highlight = useMemo(
+    () =>
+      computeNetworkHighlight({
+        nodes: layout.nodes,
+        edges: layout.edges,
+        hoveredId,
+        selectedId,
+        spotlight,
+      }),
+    [layout.nodes, layout.edges, hoveredId, selectedId, spotlight]
+  );
+
+  const mobileListDevices = useMemo(() => {
+    if (!filterActive) return layout.nodes.map((node) => node.device);
+    return layout.nodes
+      .filter((node) => highlight.matchedNodeIds.has(node.device.id))
+      .map((node) => node.device);
+  }, [filterActive, layout.nodes, highlight.matchedNodeIds]);
+
+  const toggleBandFilter = useCallback((band: NetworkBandFilter) => {
+    setSelectedId(null);
+    setBandFilter((prev) => (prev === band ? null : band));
+    if (band === 'ethernet') {
+      setSignalFilter(null);
     }
+  }, []);
 
-    const nodeById = new Map<string, PositionedNode>(
-      layout.nodes.map((n) => [n.device.id, n])
-    );
-    const childrenByParent = new Map<string, string[]>();
-    for (const edge of layout.edges) {
-      const list = childrenByParent.get(edge.parentId) ?? [];
-      list.push(edge.targetId);
-      childrenByParent.set(edge.parentId, list);
-    }
+  const toggleSignalFilter = useCallback((signal: NetworkSignalFilter) => {
+    setSelectedId(null);
+    setSignalFilter((prev) => (prev === signal ? null : signal));
+    setBandFilter((prev) => (prev === 'ethernet' ? null : prev));
+  }, []);
 
-    nodeIds.add(activeFocusId);
-
-    // Walk ancestors up to Freebox hub & ISP
-    let currId: string | undefined = activeFocusId;
-    const visitedUp = new Set<string>([activeFocusId]);
-    while (currId) {
-      const node = nodeById.get(currId);
-      if (!node) break;
-      edgeIds.add(`${node.parentId}->${node.device.id}`);
-      if (node.parentId === 'hub') {
-        nodeIds.add('hub');
-        nodeIds.add('isp');
-        edgeIds.add('isp->hub');
-        break;
-      }
-      nodeIds.add(node.parentId);
-      if (visitedUp.has(node.parentId)) break;
-      visitedUp.add(node.parentId);
-      currId = node.parentId;
-    }
-
-    // Walk downstream descendants (e.g. clients under a repeater)
-    const queue = [activeFocusId];
-    const visitedDown = new Set<string>([activeFocusId]);
-    while (queue.length > 0) {
-      const id = queue.shift()!;
-      for (const childId of childrenByParent.get(id) ?? []) {
-        edgeIds.add(`${id}->${childId}`);
-        nodeIds.add(childId);
-        if (!visitedDown.has(childId)) {
-          visitedDown.add(childId);
-          queue.push(childId);
-        }
-      }
-    }
-
-    return { highlightedNodeIds: nodeIds, highlightedEdgeIds: edgeIds };
-  }, [activeFocusId, layout.nodes, layout.edges]);
+  const resetSpotlightFilters = useCallback(() => {
+    setBandFilter(null);
+    setSignalFilter(null);
+    setSearchQuery('');
+  }, []);
 
   const deviceNameById = useMemo(
     () => new Map<string, string>(devices.map((d) => [d.id, d.name])),
@@ -782,11 +793,85 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
   const mobileList = listView && dimensions.width < 768;
   const zoomPercent = Math.round(zoom * 100);
 
+  const bandOptions: Array<{
+    key: NetworkBandFilter;
+    label: string;
+    count: number;
+    activeClasses: string;
+    dotColor?: string;
+  }> = [
+    {
+      key: '2.4GHz',
+      label: '2.4 GHz',
+      count: filterCounts.bands['2.4GHz'],
+      activeClasses: 'bg-emerald-500/20 border-emerald-500/60 text-emerald-300',
+      dotColor: 'bg-emerald-400',
+    },
+    {
+      key: '5GHz',
+      label: '5 GHz',
+      count: filterCounts.bands['5GHz'],
+      activeClasses: 'bg-violet-500/20 border-violet-500/60 text-violet-300',
+      dotColor: 'bg-violet-400',
+    },
+    ...(show6ghz
+      ? [
+          {
+            key: '6GHz' as NetworkBandFilter,
+            label: '6 GHz',
+            count: filterCounts.bands['6GHz'],
+            activeClasses: 'bg-cyan-500/20 border-cyan-500/60 text-cyan-300',
+            dotColor: 'bg-cyan-400',
+          },
+        ]
+      : []),
+    {
+      key: 'ethernet',
+      label: 'Ethernet',
+      count: filterCounts.bands.ethernet,
+      activeClasses: 'bg-emerald-500/20 border-emerald-500/60 text-emerald-300',
+    },
+  ];
+
+  const signalOptions: Array<{
+    key: NetworkSignalFilter;
+    label: string;
+    title: string;
+    count: number;
+    dotColor: string;
+    activeClasses: string;
+  }> = [
+    {
+      key: 'Fort',
+      label: 'Fort',
+      title: 'Signal fort (≥ -60 dBm)',
+      count: filterCounts.signals.Fort,
+      dotColor: 'bg-emerald-400',
+      activeClasses: 'bg-emerald-500/20 border-emerald-500/60 text-emerald-300',
+    },
+    {
+      key: 'Moyen',
+      label: 'Moyen',
+      title: 'Signal moyen (-70 à -61 dBm)',
+      count: filterCounts.signals.Moyen,
+      dotColor: 'bg-amber-400',
+      activeClasses: 'bg-amber-500/20 border-amber-500/60 text-amber-300',
+    },
+    {
+      key: 'Faible',
+      label: 'Faible',
+      title: 'Signal faible (< -70 dBm)',
+      count: filterCounts.signals.Faible,
+      dotColor: 'bg-red-400',
+      activeClasses: 'bg-red-500/20 border-red-500/60 text-red-300',
+    },
+  ];
+
   return (
     <div className="min-h-screen bg-[#050505] text-gray-300">
       {modal}
       {/* Header */}
-      <div className="sticky top-0 z-10 bg-[#0a0a0a]/95 backdrop-blur-md border-b border-gray-800">
+      <div className="sticky top-0 z-30 bg-[#0a0a0a]/95 backdrop-blur-md border-b border-gray-800">
         <div className="max-w-[1920px] mx-auto px-2 py-2 md:px-4 md:py-3 flex items-center justify-between">
           <div className="flex items-center gap-1 md:gap-3">
             <button
@@ -828,6 +913,24 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
               Auto 3s
             </span>
+            <button
+              type="button"
+              onClick={() => setMobileFiltersOpen((open) => !open)}
+              aria-label="Filtres et recherche"
+              aria-expanded={mobileFiltersOpen}
+              className={`md:hidden min-h-10 px-2.5 rounded-lg border text-xs flex items-center gap-1.5 transition-colors ${
+                mobileFiltersOpen || filterActive
+                  ? 'bg-blue-500/15 border-blue-500/50 text-blue-300'
+                  : 'bg-gray-800 border-gray-700 text-gray-200'
+              }`}
+            >
+              <SlidersHorizontal size={14} />
+              {activeFilterCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-blue-500/30 text-blue-200 text-[10px] font-semibold tabular-nums leading-none">
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
             <button className="md:hidden min-h-10 rounded-lg bg-gray-800 px-3 text-xs text-gray-100"
               onClick={() => { window.scrollTo(0, 0); setListView(value => !value); }}>
               {mobileList ? 'Graphique' : 'Liste'}
@@ -852,17 +955,163 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
             </button>
           </div>
         </div>
+
+        {/* Spotlight filter & search bar */}
+        <div
+          className={`${mobileFiltersOpen ? 'block' : 'hidden'} md:block ${
+            !mobileList
+              ? 'max-md:absolute max-md:left-0 max-md:right-0 max-md:top-full max-md:z-30 max-md:bg-[#0a0a0a]/95 max-md:backdrop-blur-md max-md:border-b max-md:border-gray-800 max-md:shadow-2xl'
+              : 'border-t border-gray-800/70'
+          } md:border-t md:border-gray-800/70`}
+        >
+          <div className="max-w-[1920px] mx-auto px-3 py-2 md:px-4 flex flex-wrap items-center gap-2 md:gap-3">
+            {/* Search by name, IP, or MAC */}
+            <div className="relative flex-1 min-w-[180px] sm:flex-none sm:w-56 lg:w-64">
+              <Search
+                size={13}
+                className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500 pointer-events-none"
+              />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setSelectedId(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    setSearchQuery('');
+                    e.currentTarget.blur();
+                  }
+                }}
+                placeholder="Rechercher un appareil…"
+                aria-label="Rechercher un appareil par nom, IP ou MAC"
+                className="w-full bg-[#141414] border border-gray-800 focus:border-blue-500/70 rounded-lg pl-8 pr-7 py-1.5 text-xs text-gray-200 placeholder:text-gray-500 outline-none transition-colors"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Effacer la recherche"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 text-gray-500 hover:text-gray-200 rounded transition-colors"
+                >
+                  <X size={12} />
+                </button>
+              )}
+            </div>
+
+            {/* Frequency band / connection chips */}
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrer par bande de fréquence">
+              <span className="text-[11px] text-gray-500 hidden xl:inline mr-0.5">Bande</span>
+              {bandOptions.map((opt) => {
+                const active = bandFilter === opt.key;
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => toggleBandFilter(opt.key)}
+                    className={`px-2 py-1 rounded-lg border text-[11px] font-medium transition-colors flex items-center gap-1.5 ${
+                      active
+                        ? opt.activeClasses
+                        : opt.count > 0
+                          ? 'bg-[#141414] border-gray-800 text-gray-300 hover:border-gray-700 hover:text-white'
+                          : 'bg-[#111111] border-gray-800/60 text-gray-500 hover:border-gray-700 hover:text-gray-300'
+                    }`}
+                  >
+                    {opt.key === 'ethernet' ? (
+                      <Cable size={11} className={active ? 'text-emerald-300' : 'text-emerald-400/80'} />
+                    ) : (
+                      <span className={`w-1.5 h-1.5 rounded-full ${opt.dotColor}`} />
+                    )}
+                    <span>{opt.label}</span>
+                    <span className="text-[10px] opacity-70 tabular-nums">({opt.count})</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Wi-Fi signal strength chips */}
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrer par force du signal Wi-Fi">
+              <span className="text-[11px] text-gray-500 hidden xl:inline mr-0.5">Signal</span>
+              {signalOptions.map((opt) => {
+                const active = signalFilter === opt.key;
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    title={opt.title}
+                    aria-pressed={active}
+                    onClick={() => toggleSignalFilter(opt.key)}
+                    className={`px-2 py-1 rounded-lg border text-[11px] font-medium transition-colors flex items-center gap-1.5 ${
+                      active
+                        ? opt.activeClasses
+                        : opt.count > 0
+                          ? 'bg-[#141414] border-gray-800 text-gray-300 hover:border-gray-700 hover:text-white'
+                          : 'bg-[#111111] border-gray-800/60 text-gray-500 hover:border-gray-700 hover:text-gray-300'
+                    }`}
+                  >
+                    <span className={`w-1.5 h-1.5 rounded-full ${opt.dotColor}`} />
+                    <span>{opt.label}</span>
+                    <span className="text-[10px] opacity-70 tabular-nums">({opt.count})</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Active filter match count + reset */}
+            {filterActive && (
+              <div className="flex items-center gap-2 ml-auto">
+                <span
+                  className={`text-[11px] font-mono tabular-nums px-2 py-1 rounded-lg border ${
+                    highlight.matchCount === 0
+                      ? 'bg-red-500/15 border-red-500/40 text-red-300'
+                      : 'bg-blue-500/15 border-blue-500/40 text-blue-300'
+                  }`}
+                >
+                  {highlight.matchCount} / {layout.nodes.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={resetSpotlightFilters}
+                  className="inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-lg bg-[#161616] border border-gray-700 text-gray-300 hover:text-white hover:border-gray-600 transition-colors"
+                >
+                  <X size={12} />
+                  Réinitialiser
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
 
-      {mobileList && <div className="px-3 py-4">
-        <DevicesList devices={layout.nodes.map(node => node.device)} />
-      </div>}
+      {mobileList && (
+        <div className="px-3 py-4">
+          {filterActive && mobileListDevices.length === 0 ? (
+            <div className="bg-[#121212] border border-gray-800 rounded-xl p-6 text-center space-y-3">
+              <p className="text-sm text-gray-400">
+                Aucun appareil ne correspond aux filtres actifs.
+              </p>
+              <button
+                type="button"
+                onClick={resetSpotlightFilters}
+                className="inline-flex items-center gap-1.5 text-xs px-3 py-2 rounded-lg bg-blue-500/20 border border-blue-500/40 text-blue-300 hover:bg-blue-500/30 transition-colors"
+              >
+                <X size={13} />
+                Réinitialiser les filtres
+              </button>
+            </div>
+          ) : (
+            <DevicesList devices={mobileListDevices} />
+          )}
+        </div>
+      )}
       {/* Network topology canvas — pannable & zoomable */}
       <div
         ref={containerRef}
         className={`network-canvas relative w-full overflow-hidden select-none ${mobileList ? 'hidden' : ''}`}
         style={{
-          height: 'calc(100vh - 130px)',
+          height: 'calc(100vh - 176px)',
           cursor: isPanning ? 'grabbing' : 'grab',
           touchAction: 'none',
           userSelect: 'none',
@@ -925,13 +1174,18 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
                 cy={n.y}
                 r="95"
                 fill="url(#repeater-glow)"
+                style={{
+                  opacity: highlight.isActive && !highlight.visibleNodeIds.has(n.device.id) ? 0.15 : 1,
+                  transition: 'opacity 0.2s ease',
+                }}
                 pointerEvents="none"
               />
             ))}
 
           {/* Repeater client group frames */}
           {layout.repeaterGroups.map((group) => {
-            const groupHighlighted = !activeFocusId || highlightedNodeIds.has(group.repeaterId);
+            const groupHighlighted =
+              !highlight.isActive || highlight.highlightedGroupRepeaterIds.has(group.repeaterId);
             return (
               <g
                 key={`group-${group.repeaterId}`}
@@ -975,7 +1229,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
             isWifi={false}
             active={status?.state === 'up'}
             index={9999}
-            dimmed={Boolean(activeFocusId && !highlightedEdgeIds.has('isp->hub'))}
+            dimmed={highlight.isActive && !highlight.visibleEdgeIds.has('isp->hub')}
           />
 
           {/* Topology edges (Freebox → Devices/Repeaters and Repeaters → Clients) */}
@@ -990,7 +1244,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
               isWifi={edge.isWifi}
               active={edge.active}
               index={i}
-              dimmed={Boolean(activeFocusId && !highlightedEdgeIds.has(edge.id))}
+              dimmed={highlight.isActive && !highlight.visibleEdgeIds.has(edge.id)}
             />
           ))}
 
@@ -998,7 +1252,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
           <IspNode
             x={layout.ispPos.x}
             y={layout.ispPos.y}
-            dimmed={Boolean(activeFocusId && !highlightedNodeIds.has('isp'))}
+            dimmed={highlight.isActive && !highlight.visibleNodeIds.has('isp')}
           />
 
           {/* Freebox hub */}
@@ -1008,13 +1262,15 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
             modelName={modelName}
             model={capabilities?.model || 'unknown'}
             connectionStatus={status}
-            dimmed={Boolean(activeFocusId && !highlightedNodeIds.has('hub'))}
+            dimmed={highlight.isActive && !highlight.visibleNodeIds.has('hub')}
           />
 
           {/* Device & Repeater nodes */}
           {layout.nodes.map((node) => {
-            const isHighlighted = Boolean(activeFocusId && highlightedNodeIds.has(node.device.id));
-            const isDimmed = Boolean(activeFocusId && !isHighlighted);
+            const isHighlighted =
+              highlight.isActive && highlight.highlightedNodeIds.has(node.device.id);
+            const isDimmed =
+              highlight.isActive && !highlight.visibleNodeIds.has(node.device.id);
             const parentName = node.parentId !== 'hub' ? deviceNameById.get(node.parentId) : undefined;
             const ownDown = node.device.rateDown ?? (node.device.speedDown * 1_000_000) / 8;
             const ownUp = node.device.rateUp ?? (node.device.speedUp * 1_000_000) / 8;
