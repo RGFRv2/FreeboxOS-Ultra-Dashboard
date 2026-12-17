@@ -1,47 +1,45 @@
-import React, { useState, useRef, useEffect } from 'react';
+import { useTooltipTrigger } from '../../hooks/useTooltipTrigger';
+import React, { useState, useRef, useLayoutEffect } from 'react';
+import { computeTooltipCoords, type TooltipPosition } from '../../utils/tooltipPosition';
 
 interface TooltipProps {
   content: string;
   children: React.ReactNode;
-  position?: 'top' | 'bottom' | 'left' | 'right';
+  position?: TooltipPosition;
+  className?: string;
 }
 
-export const Tooltip: React.FC<TooltipProps> = ({ content, children, position = 'top' }) => {
-  const [isVisible, setIsVisible] = useState(false);
-  const [coords, setCoords] = useState({ top: 0, left: 0 });
-  const triggerRef = useRef<HTMLSpanElement>(null);
+export const Tooltip: React.FC<TooltipProps> = ({
+  content,
+  children,
+  position: propPosition,
+  className = '',
+}) => {
+  const position: TooltipPosition = propPosition ?? 'top';
+  const { visible: isVisible, trigger } = useTooltipTrigger<HTMLSpanElement>();
+  const [coords, setCoords] = useState<{
+    top: number;
+    left: number;
+    resolvedPosition: TooltipPosition;
+  }>({ top: 0, left: 0, resolvedPosition: position });
+  const triggerRef = trigger.ref;
   const tooltipRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (isVisible && triggerRef.current && tooltipRef.current) {
       const triggerRect = triggerRef.current.getBoundingClientRect();
       const tooltipRect = tooltipRef.current.getBoundingClientRect();
 
-      let top = 0;
-      let left = 0;
-
-      switch (position) {
-        case 'top':
-          top = triggerRect.top - tooltipRect.height - 8;
-          left = triggerRect.left + (triggerRect.width - tooltipRect.width) / 2;
-          break;
-        case 'bottom':
-          top = triggerRect.bottom + 8;
-          left = triggerRect.left + (triggerRect.width - tooltipRect.width) / 2;
-          break;
-        case 'left':
-          top = triggerRect.top + (triggerRect.height - tooltipRect.height) / 2;
-          left = triggerRect.left - tooltipRect.width - 8;
-          break;
-        case 'right':
-          top = triggerRect.top + (triggerRect.height - tooltipRect.height) / 2;
-          left = triggerRect.right + 8;
-          break;
-      }
-
-      setCoords({ top, left });
+      setCoords(
+        computeTooltipCoords(
+          triggerRect,
+          tooltipRect,
+          { width: window.innerWidth, height: window.innerHeight },
+          position
+        )
+      );
     }
-  }, [isVisible, position]);
+  }, [isVisible, position, content]);
 
   const arrowClasses = {
     top: 'bottom-[-4px] left-1/2 -translate-x-1/2 border-l-transparent border-r-transparent border-b-transparent border-t-gray-800',
@@ -53,22 +51,22 @@ export const Tooltip: React.FC<TooltipProps> = ({ content, children, position = 
   return (
     <>
       <span
-        ref={triggerRef}
-        onMouseEnter={() => setIsVisible(true)}
-        onMouseLeave={() => setIsVisible(false)}
-        className="inline-flex"
+        {...trigger}
+        aria-label={content}
+        className={['inline-flex max-md:p-2 max-md:-m-2', className].filter(Boolean).join(' ')}
       >
         {children}
       </span>
       {isVisible && (
         <div
           ref={tooltipRef}
-          className="fixed z-50 px-2 py-1 text-xs text-white bg-gray-800 rounded shadow-lg whitespace-nowrap"
+          role="tooltip"
+          className="fixed z-50 px-2 py-1 text-xs text-white bg-gray-800 border border-gray-700 rounded shadow-lg max-w-[90vw] w-max break-words pointer-events-none"
           style={{ top: coords.top, left: coords.left }}
         >
           {content}
           <span
-            className={`absolute w-0 h-0 border-4 ${arrowClasses[position]}`}
+            className={`absolute w-0 h-0 border-4 ${arrowClasses[coords.resolvedPosition]}`}
           />
         </div>
       )}
