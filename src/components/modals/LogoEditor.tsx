@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { brandDomains, deviceLogoUrl, hasLogoToken, saveLocalLogo, useLocalLogo } from '../ui/DeviceLogo';
+import { BundledIconSvg, brandDomains, deviceLogoChoiceView, hasLogoToken, saveLocalLogo, useLocalLogo } from '../ui/DeviceLogo';
 import { DeviceTypeIcon } from '../ui/DeviceTypeIcon';
 import { useLanStore } from '../../stores/lanStore';
 import { isLocalLogo, isSharedLogo, logoKey, normalizeDomain } from '../../utils/deviceLogo';
@@ -28,7 +28,8 @@ export function LogoEditor({ device, close }: { device?: Device; close: () => vo
   const [loaded, setLoaded] = useState('');
   const [failed, setFailed] = useState('');
   const choice = mode === 'file' ? file : mode === 'brand' ? brand : mode;
-  const url = deviceLogoUrl(device, choice === 'inherit' ? network : choice);
+  const view = deviceLogoChoiceView(device, choice === 'inherit' ? network : choice);
+  const url = view.kind === 'image' ? view.src : '';
   const domainsId = React.useId();
   const custom = mode === 'file' || mode === 'brand';
   const ready = !custom || (url && loaded === url && failed !== url && (mode !== 'brand' || brand === normalizeDomain(domain)));
@@ -75,7 +76,8 @@ export function LogoEditor({ device, close }: { device?: Device; close: () => vo
     }}>
       <div className="flex items-center gap-3">
         <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border border-gray-700 bg-black/30">
-          {url && failed !== url
+          {view.kind === 'icon' ? <BundledIconSvg view={view} size={34} label={view.title} />
+            : url && failed !== url
             ? <img key={url} alt="Aperçu" className="h-10 w-10 object-contain" src={url}
                 onLoad={() => setLoaded(url)} onError={() => setFailed(url)} />
             : <DeviceTypeIcon type={device?.type ?? 'network'} isRepeater={device?.isRepeater} size={30} />}
@@ -96,7 +98,7 @@ export function LogoEditor({ device, close }: { device?: Device; close: () => vo
           setMode(normalizeDomain(legacy) ? 'brand' : legacy);
           setDomain(normalizeDomain(legacy));
         }}>Reprendre mon ancien choix local ({legacy === 'generic' ? 'icône générique' : legacy})</button>}
-      {!hasLogoToken && <p className="text-xs text-gray-400">Ajoutez une clé publique logo.dev pour choisir une marque.</p>}
+      {!hasLogoToken && mode === 'brand' && <p className="text-xs text-gray-400">Ajoutez une clé publique logo.dev pour choisir une marque sur logo.dev.</p>}
       {mode === 'brand' && <label className="block text-gray-300">Domaine de la marque
         <input type="text" list={domainsId} placeholder="ex. apple.com" autoComplete="off"
           className="mt-1 w-full rounded-lg border border-gray-700 bg-[#222] p-2 text-white"

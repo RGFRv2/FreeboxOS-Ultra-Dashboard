@@ -1,7 +1,8 @@
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { logoUrl as buildLogoUrl, publicLogoToken } from '../../utils/logoDev';
 import { useLanStore } from '../../stores/lanStore';
-import { deviceLogoSource, logoKey, isLocalLogo, resolveLogo } from '../../utils/deviceLogo';
+import { logoKey, isLocalLogo, resolveLogo } from '../../utils/deviceLogo';
+import { deviceLogoView, type DeviceLogoView } from '../../utils/brandLogo';
 import { brandDomains } from '../../utils/logoInference';
 import { DeviceTypeIcon } from './DeviceTypeIcon';
 import type { Device } from '../../types';
@@ -42,17 +43,34 @@ export function saveLocalLogo(device: Device, image: string | null) {
   window.dispatchEvent(new Event('device-logo-change'));
 }
 
-export function deviceLogoUrl(device: Device | undefined, choice: string) {
-  return deviceLogoSource(token, device, choice);
+export function deviceLogoChoiceView(device: Device | undefined, choice: string) {
+  return deviceLogoView(token, device, choice);
 }
+
+// Bundled icon, drawn inline from its path data: no request, no innerHTML.
+export function BundledIconSvg({ view, size, label }: {
+  view: Extract<DeviceLogoView, { kind: 'icon' }>; size: number; label?: string;
+}) {
+  const { icon, color } = view;
+  return <svg viewBox={`0 0 ${icon.width} ${icon.height}`} width={size} height={size} fill={color}
+    fillRule={icon.rule} role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true}
+    focusable="false" className="shrink-0 select-none pointer-events-none">
+    {icon.paths.map((d, index) => <path key={index} d={d} />)}
+  </svg>;
+}
+
+// Icons fill their whole box; scaled down to match the padding of the type icons.
+export const iconSize = (size: number) => Math.round(size * 0.86);
 
 export function DeviceLogo({ device, size = 28 }: { device: Device; size?: number }) {
   const local = useLocalLogo(device);
   const choice = useLanStore(state => resolveLogo(state.logos ?? {}, logoKey(device), local));
-  const url = deviceLogoUrl(device, choice);
+  const view = deviceLogoChoiceView(device, choice);
+  const url = view.kind === 'image' ? view.src : '';
   const [failedUrl, setFailedUrl] = useState('');
   useEffect(() => { setFailedUrl(''); }, [url]);
-  // No key, no brand found, or the image failed to load: show the generic type icon.
+  if (view.kind === 'icon') return <BundledIconSvg view={view} size={iconSize(size)} />;
+  // No brand found, no key, or the image failed to load: show the generic type icon.
   if (!url || failedUrl === url) {
     return <DeviceTypeIcon type={device.type} isRepeater={device.isRepeater} active={device.active} size={size} />;
   }

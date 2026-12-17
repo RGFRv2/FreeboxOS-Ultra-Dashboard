@@ -178,7 +178,7 @@ export const brandDomains = [...new Set([
   ...Object.values(MDNS_BRANDS),
 ])].sort();
 
-function normalize(value?: string) {
+export function normalize(value?: string) {
   return (value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 }
 

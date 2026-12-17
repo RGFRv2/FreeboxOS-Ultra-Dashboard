@@ -13,6 +13,7 @@
     "start": "cross-env NODE_ENV=production tsx server/index.ts",
     "start:prod": "cross-env NODE_ENV=production node dist-server/index.js",
     "preview": "vite preview",
+    "icons:cbi": "node --import tsx scripts/build-cbi-icons.mjs",
     "test": "node --import tsx --test server/routes/__tests__/*.test.ts server/services/__tests__/*.test.ts src/utils/__tests__/*.test.ts"
   },
   "dependencies": {
@@ -32,6 +33,7 @@
     "zustand": "^5.0.9"
   },
   "devDependencies": {
+    "@iconify-json/cbi": "1.2.80",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/node": "^22.14.0",
