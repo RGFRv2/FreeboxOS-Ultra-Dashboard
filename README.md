@@ -58,7 +58,7 @@ Freebox OS Ultra Dashboard est une interface web alternative pour gerer votre Fr
 ![Screenshot 14](img-capture/14.png)
 ![Screenshot 15](img-capture/15.png)
 ![Visualisation Reseau](img-capture/16.png)
-![Visualisation Reseau - Logos](img-capture/17.png)
+![Visualisation Reseau - Recherche et filtres](img-capture/17.png)
 ![Accueil - Ping et coupures](img-capture/18.png)
 ![Analytique - Historique des coupures](img-capture/19.png)
 
@@ -431,7 +431,7 @@ Au premier lancement, vous devrez autoriser l'application sur la Freebox :
 - **Repeteurs Wi-Fi Free** - Repeteurs detectes par l'API repeteur de la Freebox (a defaut par leur modele, leur type ou leur nom), appareils rattaches au repeteur qui les sert, groupes « via <repeteur> », nombre de repeteurs et d'appareils relies dans l'en-tete. Un repeteur peut etre redemarre depuis sa fiche (`POST /api/lan/repeaters/:id/reboot`).
 
 ![Visualisation Reseau](img-capture/16.png)
-![Visualisation Reseau - Logos](img-capture/17.png)
+![Visualisation Reseau - Recherche et filtres](img-capture/17.png)
 
 ### Version mobile
 - **Barre de navigation en bas** - Sous 768 px : Accueil, Reseau, Stats, Reglages et **Menu**. Le menu ouvre les autres pages, la deconnexion et le redemarrage de la Freebox. La barre tient compte de la zone basse de l'iPhone (`safe-area-inset-bottom`).
