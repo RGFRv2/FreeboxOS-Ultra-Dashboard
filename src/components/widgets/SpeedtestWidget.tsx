@@ -163,7 +163,7 @@ export const SpeedtestWidget: React.FC = () => {
         <div className="bg-[#151515] p-3 rounded-lg border border-gray-800 text-center">
           <div className="text-xs text-gray-500 mb-1">Ping</div>
           <div className="text-lg font-bold text-white">
-            {pingResult?.latency != null ? `${pingResult.latency.toFixed(1)}` : '--'}
+            {pingResult?.latency != null && pingResult.packetLoss < 100 ? `${pingResult.latency.toFixed(1)}` : '--'}
             <span className="text-xs text-gray-500 ml-1">ms</span>
           </div>
         </div>

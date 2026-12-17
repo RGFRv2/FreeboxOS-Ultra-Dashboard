@@ -4,6 +4,7 @@ import { execFile } from 'child_process';
 import { isIP } from 'net';
 import { promisify } from 'util';
 import { freeboxApi } from '../services/freeboxApi.js';
+import { parsePingOutput } from '../services/pingParser.js';
 
 // SECURITY: execFile (no shell) + strict target validation.
 // The previous implementation interpolated user input into a shell command
@@ -51,79 +52,6 @@ interface ConnectionStatus {
   media: string;
 }
 
-// Parse ping output to extract latency stats
-// Returns avg latency, jitter (mdev), and packet loss
-function parsePingOutput(output: string, times?: number[]): { avg: number; mdev: number; loss: number } {
-  try {
-    // Initialize variables
-    let avg = 0;
-    let mdev = 0;
-    let loss = 0;
-
-    if (!isWindows) {
-      // Parse packet loss (e.g., "0% packet loss")
-      const lossMatch = output.match(/(\d+(?:\.\d+)?)% packet loss/);
-      loss = lossMatch ? parseFloat(lossMatch[1]) : 0;
-
-      const rttMatch = output.match(/rtt min\/avg\/max\/mdev = ([\d.]+)\/([\d.]+)\/([\d.]+)\/([\d.]+)/);
-      const macMatch = output.match(/round-trip min\/avg\/max\/stddev = ([\d.]+)\/([\d.]+)\/([\d.]+)\/([\d.]+)/);
-
-      const match = rttMatch || macMatch;
-      if (match) {
-        avg = parseFloat(match[2]);
-        mdev = parseFloat(match[4]);
-      } else {
-        loss = loss === 0 && !output.includes('time=') ? 100 : loss;
-      }
-    }
-
-    // --- WINDOWS CASE ---
-    else {
-      const lossMatchWin = output.match(/\((\d+)%\s*(?:perte|loss)\)/i);
-      loss = lossMatchWin ? parseFloat(lossMatchWin[1]) : 0;
-
-      // Match average from Windows ping (French: "Moyenne", English: "Average")
-      const avgMatch = output.match(/(?:Moyenne|Average)\s*=\s*(\d+)ms/i);
-
-      if (avgMatch) {
-        avg = parseFloat(avgMatch[1]);
-      } else {
-        loss = 100;
-      }
-
-      // Windows doesn't provide jitter directly, so we calculate it from individual ping times
-      // Extract all "time=Xms" values and calculate standard deviation
-      if (times && times.length > 1) {
-        const mean = times.reduce((a, b) => a + b, 0) / times.length;
-        const squaredDiffs = times.map(t => Math.pow(t - mean, 2));
-        const avgSquaredDiff = squaredDiffs.reduce((a, b) => a + b, 0) / squaredDiffs.length;
-        mdev = Math.sqrt(avgSquaredDiff);
-      } else {
-        // Try to extract individual times from output
-        const timeMatches = output.match(/(?:temps|time)[=<](\d+)ms/gi);
-        if (timeMatches && timeMatches.length > 1) {
-          const extractedTimes = timeMatches.map(m => {
-            const numMatch = m.match(/(\d+)/);
-            return numMatch ? parseFloat(numMatch[1]) : 0;
-          }).filter(t => t > 0);
-
-          if (extractedTimes.length > 1) {
-            const mean = extractedTimes.reduce((a, b) => a + b, 0) / extractedTimes.length;
-            const squaredDiffs = extractedTimes.map(t => Math.pow(t - mean, 2));
-            const avgSquaredDiff = squaredDiffs.reduce((a, b) => a + b, 0) / squaredDiffs.length;
-            mdev = Math.sqrt(avgSquaredDiff);
-          }
-        }
-      }
-    }
-
-    return { avg, mdev, loss };
-
-  } catch {
-    return { avg: 0, mdev: 0, loss: 100 };
-  }
-}
-
 // GET /api/speedtest/ping - Run ping test to measure latency and jitter
 router.get('/ping', asyncHandler(async (req, res) => {
   const target = sanitizePingTarget(req.query.target);
@@ -140,7 +68,7 @@ router.get('/ping', asyncHandler(async (req, res) => {
     // Run ping command (no shell)
     const { stdout } = await runPing(target, count, 30000);
 
-    const stats = parsePingOutput(stdout);
+    const stats = parsePingOutput(stdout, isWindows);
 
     const result: PingResult = {
       target,
