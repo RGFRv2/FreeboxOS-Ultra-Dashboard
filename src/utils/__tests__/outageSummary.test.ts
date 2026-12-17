@@ -28,10 +28,10 @@ describe('outage summary', () => {
     });
   });
 
-  it('measures a restart from the last contact to the boot, when known', () => {
+  it('measures a restart from the last contact to the box answering again, when known', () => {
     assert.equal(
       outageDurationMs({ kind: 'box_reboot', at: NOW, bootAt: NOW - 5 * MIN, lastSeenAt: NOW - 30 * MIN }),
-      25 * MIN
+      30 * MIN
     );
     assert.equal(outageDurationMs({ kind: 'box_reboot', at: NOW, bootAt: NOW - 5 * MIN, lastSeenAt: null }), null);
     assert.equal(outageDurationMs({ kind: 'wan_down', from: NOW - 3 * MIN, to: NOW }), 3 * MIN);

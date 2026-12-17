@@ -18,6 +18,9 @@ const formatDateTime = (ms: number) =>
   new Date(ms).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
 const formatTime = (ms: number) =>
   new Date(ms).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+// Restarts last a minute or two: minutes alone would show the same time three times
+const formatTimeSec = (ms: number) =>
+  new Date(ms).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
 // endUnknown: the dashboard stopped watching while it lasted
 const span = (e: { from: number; to: number; endUnknown?: true }) =>
@@ -33,8 +36,8 @@ function describe(e: OutageEvent): { icon: React.ElementType; color: string; tit
         color: 'text-orange-400',
         title: 'Redémarrage de la box',
         detail: e.lastSeenAt !== null
-          ? `Dernier contact ${formatDateTime(e.lastSeenAt)} · démarrée à ${formatTime(e.bootAt)}`
-          : `Démarrée le ${formatDateTime(e.bootAt)}`
+          ? `${new Date(e.lastSeenAt).toLocaleDateString('fr-FR')} · dernier contact ${formatTimeSec(e.lastSeenAt)} · démarrée à ${formatTimeSec(e.bootAt)} · de retour à ${formatTimeSec(e.at)}`
+          : `Démarrée le ${formatDateTime(e.bootAt)} · de retour à ${formatTimeSec(e.at)}`
       };
     case 'box_unreachable':
       return {
@@ -89,7 +92,7 @@ export const OutageHistory: React.FC = () => {
         <h3 className="text-lg font-semibold text-white">Coupures et redémarrages</h3>
         {data && (
           <span className="text-xs text-gray-500">
-            Relevé chaque minute par le dashboard depuis le {formatDateTime(data.monitoringSince)}
+            Relevé chaque minute (toutes les 10 s pendant une coupure) depuis le {formatDateTime(data.monitoringSince)}
           </span>
         )}
       </div>
@@ -152,9 +155,9 @@ export const OutageHistory: React.FC = () => {
                 {duration !== null && (
                   <span
                     className="text-sm font-mono text-gray-300 whitespace-nowrap"
-                    title={e.kind === 'box_reboot' ? 'Du dernier contact au démarrage de la box' : undefined}
+                    title={e.kind === 'box_reboot' ? 'Au plus : du dernier contact au retour de la box' : undefined}
                   >
-                    {e.kind === 'box_reboot' ? '≈ ' : e.endUnknown ? '≥ ' : ''}{formatOutageDuration(duration)}
+                    {e.kind === 'box_reboot' ? '≤ ' : e.endUnknown ? '≥ ' : ''}{formatOutageDuration(duration)}
                   </span>
                 )}
               </li>

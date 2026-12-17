@@ -16,6 +16,8 @@ import {
 } from './outageTracker.js';
 
 export const OUTAGE_POLL_INTERVAL_MS = 60_000;
+/** While the box does not answer: date its return to within 10 s */
+export const OUTAGE_RETRY_INTERVAL_MS = 10_000;
 
 /** Error codes that mean the session is gone (box restarted, session expired) */
 const SESSION_LOST = new Set(['auth_required', 'invalid_session']);
@@ -87,9 +89,15 @@ class OutageMonitorService {
 
   start(): void {
     if (this.timer) return;
-    this.timer = setInterval(() => void this.tick(), OUTAGE_POLL_INTERVAL_MS);
+    this.schedule(5_000);
+  }
+
+  private schedule(delayMs: number): void {
+    this.timer = setTimeout(async () => {
+      const sampled = await this.tick();
+      this.schedule(sampled ? OUTAGE_POLL_INTERVAL_MS : OUTAGE_RETRY_INTERVAL_MS);
+    }, delayMs);
     this.timer.unref();
-    setTimeout(() => void this.tick(), 5_000).unref();
   }
 
   /** The user logged in (true) or out (false) of the Freebox from the dashboard */
@@ -155,20 +163,28 @@ class OutageMonitorService {
     }
   }
 
-  private async tick(): Promise<void> {
-    if (this.running || this.paused || !freeboxApi.isRegistered()) return;
+  /**
+   * Takes one sample. Returns false when the box could not be sampled while it
+   * should have been (unreachable, session lost), so the next try comes sooner.
+   */
+  private async tick(): Promise<boolean> {
+    if (this.running || this.paused || !freeboxApi.isRegistered()) return true;
     this.running = true;
     try {
       if (!(await this.ensureSession())) {
-        if (this.paused) return;
+        if (this.paused) return true;
         // The box may simply be down: count it so the gap is recorded
         if (!(await this.boxAnswers())) {
           this.record({ now: Date.now(), reachable: false });
-        } else if (this.state.failures > 0) {
+          return false;
+        }
+        if (this.state.failures > 0) {
           // It is back: reopen the session right away instead of waiting out the back-off
           this.loginBackoff.succeed();
+          return false;
         }
-        return;
+        // The box is fine, the login is not (back-off, rights): no need to hurry
+        return true;
       }
 
       const token = freeboxApi.getSessionToken();
@@ -181,7 +197,7 @@ class OutageMonitorService {
           // Reopen it on the next tick, unless the browser already did
           freeboxApi.dropSession(token);
         }
-        return;
+        return false;
       }
 
       const uptime = normalizeSystemInfo((sys.result ?? {}) as Record<string, unknown>).uptime_val;
@@ -193,8 +209,10 @@ class OutageMonitorService {
         uptimeSec: typeof uptime === 'number' ? uptime : null,
         wanUp: typeof wanState === 'string' ? wanState === 'up' : null
       });
+      return true;
     } catch (error) {
       console.error('[Outages] Sampling failed:', error);
+      return false;
     } finally {
       this.running = false;
     }

@@ -88,11 +88,21 @@ describe('observeOutageSample', () => {
     assert.deepEqual(run([ok(T0 + 3 * MIN, boot)], restarted(state)).events, []);
   });
 
-  it('records an unreachable period only after two missed samples', () => {
-    assert.deepEqual(run([ok(T0, boot), down(T0 + MIN), ok(T0 + 2 * MIN, boot)]).events, []);
+  it('records an unreachable period only after three missed samples (fast retries)', () => {
+    const S = 1000;
     assert.deepEqual(
-      run([ok(T0, boot), down(T0 + MIN), down(T0 + 2 * MIN), ok(T0 + 3 * MIN, boot)]).events,
-      [{ kind: 'box_unreachable', from: T0, to: T0 + 3 * MIN }]
+      run([ok(T0, boot), down(T0 + MIN), down(T0 + MIN + 10 * S), ok(T0 + MIN + 20 * S, boot)]).events,
+      []
+    );
+    assert.deepEqual(
+      run([
+        ok(T0, boot),
+        down(T0 + MIN),
+        down(T0 + MIN + 10 * S),
+        down(T0 + MIN + 20 * S),
+        ok(T0 + MIN + 30 * S, boot)
+      ]).events,
+      [{ kind: 'box_unreachable', from: T0, to: T0 + MIN + 30 * S }]
     );
   });
 
@@ -121,12 +131,13 @@ describe('observeOutageSample', () => {
   });
 
   it('does not backdate an unreachable period to before a monitoring gap', () => {
-    const { state } = run([ok(T0, boot), down(T0 + MIN), down(T0 + 2 * MIN)]);
+    const { state } = run([ok(T0, boot), down(T0 + MIN), down(T0 + 2 * MIN), down(T0 + 3 * MIN)]);
     const later = T0 + 60 * MIN;
-    const { events } = run([down(later), down(later + MIN), ok(later + 2 * MIN, boot)], state);
+    const { events } = run([down(later), down(later + MIN), down(later + 2 * MIN), ok(later + 3 * MIN, boot)], state);
     assert.deepEqual(events, [
-      { kind: 'box_unreachable', from: T0, to: T0 + 2 * MIN, endUnknown: true },
-      { kind: 'box_unreachable', from: T0, to: later + 2 * MIN }
+      { kind: 'box_unreachable', from: T0, to: T0 + 3 * MIN, endUnknown: true },
+      // The second run starts at its first failure, not at the contact before the gap
+      { kind: 'box_unreachable', from: later, to: later + 3 * MIN }
     ]);
   });
 });

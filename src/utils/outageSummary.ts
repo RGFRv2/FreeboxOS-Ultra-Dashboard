@@ -30,11 +30,12 @@ export function outageEnd(e: OutageEvent): number {
 
 /**
  * How long the event kept the box or the internet away. For a restart it is
- * the time from the last contact to the boot, when both are known.
+ * the time from the last contact to the first answer after it: an upper
+ * bound, since the box went down some time after that last contact.
  */
 export function outageDurationMs(e: OutageEvent): number | null {
   if (e.kind === 'box_reboot') {
-    return e.lastSeenAt !== null && e.bootAt > e.lastSeenAt ? e.bootAt - e.lastSeenAt : null;
+    return e.lastSeenAt !== null && e.at > e.lastSeenAt ? e.at - e.lastSeenAt : null;
   }
   return Math.max(0, e.to - e.from);
 }

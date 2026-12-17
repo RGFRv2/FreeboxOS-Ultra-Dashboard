@@ -31,6 +31,9 @@ export interface TrackerState {
   lastMono: number | null;
   /** Consecutive samples where the box did not answer */
   failures: number;
+  /** Start of the current unreachable run: the last contact, or the first
+   *  failure when the last contact is older than a monitoring gap */
+  downSince: number | null;
   wanDownSince: number | null;
 }
 
@@ -45,6 +48,7 @@ export const INITIAL_TRACKER_STATE: TrackerState = {
   lastUptimeSec: null,
   lastMono: null,
   failures: 0,
+  downSince: null,
   wanDownSince: null
 };
 
@@ -52,8 +56,11 @@ export const INITIAL_TRACKER_STATE: TrackerState = {
 export const UPTIME_TOLERANCE_SEC = 30;
 /** Boot time jitter across a dashboard restart (latency, rounding, NTP) */
 export const BOOT_TOLERANCE_MS = 120_000;
-/** One missed answer is a timeout; two in a row is an outage */
-export const UNREACHABLE_MIN_FAILURES = 2;
+/**
+ * One missed answer may be a timeout. The monitor retries every 10 s after a
+ * failure, so three in a row means the box stayed away for 20 s or more.
+ */
+export const UNREACHABLE_MIN_FAILURES = 3;
 /** Longer without any sample: the dashboard was not watching */
 export const MAX_SAMPLE_GAP_MS = 5 * 60_000;
 
@@ -64,20 +71,25 @@ export function observeOutageSample(
   const { now } = sample;
   const events: OutageEvent[] = [];
   let state = prev;
+  let gap = false;
 
   // Nobody was watching: close what was open at the last sample, end unknown
   if (state.lastSampleAt !== null && now - state.lastSampleAt > MAX_SAMPLE_GAP_MS) {
-    if (state.failures >= UNREACHABLE_MIN_FAILURES && state.lastOkAt !== null) {
-      events.push({ kind: 'box_unreachable', from: state.lastOkAt, to: state.lastSampleAt, endUnknown: true });
+    gap = true;
+    const downFrom = state.downSince ?? state.lastOkAt;
+    if (state.failures >= UNREACHABLE_MIN_FAILURES && downFrom !== null) {
+      events.push({ kind: 'box_unreachable', from: downFrom, to: state.lastSampleAt, endUnknown: true });
     }
     if (state.wanDownSince !== null) {
       events.push({ kind: 'wan_down', from: state.wanDownSince, to: state.lastSampleAt, endUnknown: true });
     }
-    state = { ...state, failures: 0, wanDownSince: null };
+    state = { ...state, failures: 0, downSince: null, wanDownSince: null };
   }
 
   if (!sample.reachable) {
-    return { state: { ...state, failures: state.failures + 1, lastSampleAt: now }, events };
+    // A run that starts right after a gap must not reach back across it
+    const downSince = state.failures > 0 ? state.downSince : gap ? now : state.lastOkAt;
+    return { state: { ...state, failures: state.failures + 1, downSince, lastSampleAt: now }, events };
   }
 
   const uptime =
@@ -98,8 +110,8 @@ export function observeOutageSample(
 
   if (rebooted) {
     events.push({ kind: 'box_reboot', at: now, bootAt: observedBootAt!, lastSeenAt: state.lastOkAt });
-  } else if (state.failures >= UNREACHABLE_MIN_FAILURES && state.lastOkAt !== null) {
-    events.push({ kind: 'box_unreachable', from: state.lastOkAt, to: now });
+  } else if (state.failures >= UNREACHABLE_MIN_FAILURES && (state.downSince ?? state.lastOkAt) !== null) {
+    events.push({ kind: 'box_unreachable', from: (state.downSince ?? state.lastOkAt)!, to: now });
   }
 
   // A restart drops the link; the reboot event already covers that time
@@ -119,6 +131,7 @@ export function observeOutageSample(
       lastUptimeSec: uptime ?? state.lastUptimeSec,
       lastMono: uptime !== null ? sample.mono : state.lastMono,
       failures: 0,
+      downSince: null,
       wanDownSince
     },
     events
@@ -206,6 +219,7 @@ export function parseTrackerState(raw: string): TrackerState {
     lastUptimeSec: numOrNull(s.lastUptimeSec),
     lastMono: null,
     failures: typeof s.failures === 'number' && Number.isInteger(s.failures) && s.failures >= 0 ? s.failures : 0,
+    downSince: numOrNull(s.downSince),
     wanDownSince: numOrNull(s.wanDownSince)
   };
 }
