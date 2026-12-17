@@ -150,7 +150,7 @@ docker-compose up -d
 |----------|--------|-------------|
 | `DASHBOARD_PORT` | `7505` | Port d'acces au dashboard |
 | `FREEBOX_HOST` | `mafreebox.freebox.fr` | Hostname de la Freebox |
-| `VITE_LOGO_DEV_TOKEN` | _(vide)_ | Cle API [logo.dev](https://logo.dev) pour les logos des appareils (optionnel) |
+| `VITE_LOGO_DEV_TOKEN` | _(vide)_ | Clé publique `pk_…` [logo.dev](https://logo.dev) pour les logos des appareils, lue au démarrage du conteneur (optionnel, voir [Logos des appareils](#logos-des-appareils-optionnel)) |
 | `DASHBOARD_UPDATE_CHECK` | _(vide)_ | `false` desactive la recherche de nouvelle version sur GitHub |
 
 ### Mise a jour Docker
@@ -330,20 +330,20 @@ Au premier lancement, vous devrez autoriser l'application sur la Freebox :
 - **Topologie interactive** - Carte du reseau avec la Freebox au centre, l'ISP et tous les appareils connectes
 - **Flux animes** - Flux de particules animees pour le WiFi, lignes solides pour l'Ethernet
 - **Pan & Zoom** - Navigation libre avec deplacement, zoom molette/boutons et reset
-- **Logos des appareils** - Affichage automatique des logos des marques (Apple, Samsung, Google, etc.) via [logo.dev](https://logo.dev) (optionnel, voir [configuration](#logos-des-appareils-logodev))
-- **Mode sans logo** - Fonctionne sans cle API avec des icones generiques (Lucide Icons)
+- **Logos des appareils** - Affichage automatique des icones de produits et des logos de marques (Apple, Samsung, Google, etc.), integres a l'application ([custom-brand-icons](https://github.com/elax46/custom-brand-icons)) ou via [logo.dev](https://logo.dev) (optionnel, voir [configuration](#logos-des-appareils-optionnel))
+- **Mode sans cle** - Fonctionne sans cle API avec les icones integrees et des icones generiques (Lucide Icons)
 
 ![Visualisation Reseau](img-capture/16.png)
 
-## Logos des appareils (logo.dev)
+## Logos des appareils (optionnel)
 
-La page **Visualisation Reseau** peut afficher les logos des marques (Apple, Samsung, Google, Raspberry Pi, etc.) a cote de chaque appareil connecte. Cette fonctionnalite utilise l'API [logo.dev](https://logo.dev) et est **entierement optionnelle**.
+La page **Visualisation Reseau** peut afficher les logos des marques (Apple, Samsung, Google, Raspberry Pi, etc.) a cote de chaque appareil connecte. Une quarantaine d'icones de produits (HomePod, iPhone, prise Tapo, pont Hue, NAS, Chromecast, PS5...) et environ 35 logos de marques, tous issus de [custom-brand-icons](https://github.com/elax46/custom-brand-icons) (licence MIT), sont **integres a l'application**, sans requete externe ni cle. Ils sont dessines dans la couleur de la marque, eclaircie au besoin pour rester lisible sur fond sombre, ou en gris quand la couleur n'est pas connue. Pour les autres marques, les images peuvent venir de [logo.dev](https://logo.dev), de facon **entierement optionnelle**. En mode **Automatique**, l'icone du produit reconnu passe en premier, puis le logo integre de la marque, puis logo.dev si une cle est configuree, puis l'icone generique. Les consoles Xbox et Nintendo et les Fire TV ne recoivent pas d'icone automatique ; leurs icones restent disponibles dans la recherche.
 
-### Avec logos (recommande)
+### Obtenir une clé gratuite
 
-1. Creez un compte gratuit sur [logo.dev](https://logo.dev)
-2. Recuperez votre **cle API publique** depuis le tableau de bord logo.dev
-3. Ajoutez-la dans votre fichier `.env` :
+1. Créez un compte sur [logo.dev](https://logo.dev). L’offre **Community** est gratuite, sans carte bancaire (500 000 images par mois).
+2. Dans le tableau de bord, ouvrez **API keys** et copiez la **clé publique** (publishable key), qui commence par `pk_`.
+3. Ajoutez-la au fichier `.env` de la stack, à côté du fichier Compose :
 
 ```bash
 VITE_LOGO_DEV_TOKEN=pk_votre_cle_ici
@@ -359,21 +359,35 @@ Un simple `restart` ne recharge pas les variables du fichier `.env`. Actualisez 
 
 Avec un fichier Compose personnalisé, ajoutez `VITE_LOGO_DEV_TOKEN=${VITE_LOGO_DEV_TOKEN:-}` à la liste `environment` du service `freebox-dashboard`. En développement sans Docker, relancez `npm run dev`.
 
-La clé publique est visible dans le navigateur. Utilisez uniquement une clé publique `pk_`, jamais une clé secrète `sk_`.
+La clé publique est visible dans le navigateur. Utilisez uniquement une clé publique `pk_`, jamais une clé secrète `sk_` : le serveur ignore toute autre valeur.
+
+logo.dev permet de limiter une clé publique à certains sites (**Allowed domains only**). Cette option compare l’en-tête `Referer` des requêtes, que le tableau de bord n’envoie pas (`Referrer-Policy: no-referrer`, pour ne pas révéler son adresse) : avec elle, logo.dev refuse toutes les images et les icônes génériques s’affichent. Laissez-la désactivée pour cette clé.
+
+### Ce qui est envoyé à logo.dev
+
+Seul un nom de domaine de marque part vers `img.logo.dev`, avec la clé : par exemple `apple.com`. En mode **Automatique**, ce domaine vient d’une liste fixe du code, choisie à partir du fabricant de l’adresse MAC, du fabricant UPnP, du type d’appareil Freebox, des types de services mDNS ou du nom de l’appareil ; en mode **Marque**, c’est le domaine que vous saisissez. Le nom, l’adresse IP et l’adresse MAC des appareils ne sont jamais transmis à logo.dev.
+
+Un nom d’appareil saisi à la main sur la Freebox prime sur le fabricant. Les fabricants de puces et de modules Wi-Fi (Espressif, Intel, LiteON…) et les adresses MAC aléatoires sont ignorés. Sans marque reconnue, l’appareil garde l’icône de son type.
 
 ### Logos du réseau et des appareils
 
-Dans **Paramètres → Système → Logos des périphériques**, choisissez le réglage par défaut. **Automatique** détecte la marque de chaque appareil, **Icône générique** utilise son type et **Marque** applique un même domaine (par exemple `sony.com`) à tous les appareils sans exception individuelle.
+Dans **Paramètres → Système → Logos des périphériques**, choisissez le réglage par défaut. **Automatique** détecte la marque de chaque appareil, **Icône générique** utilise son type, **Rechercher une icône** applique une icône trouvée par mot-clé (voir ci-dessous) et **Marque** applique un même domaine (par exemple `sony.com`) à tous les appareils sans exception individuelle.
 
 Cliquez sur un appareil dans le graphique réseau ou la liste d’accueil pour définir une exception. Pour un répéteur, ouvrez **Modifier le logo**. **Par défaut du réseau** supprime l’exception. **Automatique** force la détection pour cet appareil, même si le réseau utilise les icônes génériques.
 
-Le serveur du tableau de bord enregistre uniquement les modes et les domaines dans `.device-logos.json`, dans le même volume que le jeton Freebox. Les navigateurs connectés à cette instance récupèrent les préférences au prochain rafraîchissement des appareils. Les anciens choix locaux peuvent être repris dans l’éditeur puis enregistrés pour les partager. Le domaine choisi est transmis à logo.dev pour l’aperçu.
+Le serveur du tableau de bord enregistre uniquement les modes, les domaines et les noms d’icônes dans `.device-logos.json`, dans le même volume que le jeton Freebox. Les navigateurs connectés à cette instance récupèrent les préférences au prochain rafraîchissement des appareils. Les anciens choix locaux peuvent être repris dans l’éditeur puis enregistrés pour les partager. Le domaine choisi est transmis à logo.dev pour l’aperçu.
 
-**Image locale** conserve le fichier (PNG, JPEG ou WebP de 256 Ko maximum) dans ce navigateur uniquement, par adresse MAC ou identifiant. Elle est prioritaire sur les réglages partagés. **Retirer l’image locale** rétablit le logo partagé sans modifier les autres navigateurs.
+**Image locale** conserve le fichier (PNG, JPEG ou WebP de 256 Ko maximum) dans ce navigateur uniquement, par adresse MAC ou identifiant. Un fichier SVG (512 Ko maximum) est accepté : le navigateur le convertit en PNG de 256 px avant de l’enregistrer, et le SVG lui-même n’est ni conservé ni envoyé au serveur. Elle est prioritaire sur les réglages partagés. **Retirer l’image locale** rétablit le logo partagé sans modifier les autres navigateurs.
+
+### Rechercher une icône
+
+Dans l’éditeur de logo, **Rechercher une icône** cherche par mot-clé, en français ou en anglais (`sonnette`, `prise`, `aqara`, `doorbell`, `apple`…), parmi les quelque 1 900 icônes de [custom-brand-icons](https://github.com/elax46/custom-brand-icons) (produits et marques de la domotique, licence MIT), servies par le serveur du tableau de bord lui-même, sans CDN ni requête externe.
+
+La couleur peut être celle de la marque (si elle est connue, éclaircie au besoin pour rester lisible sur fond sombre), celle du thème ou une couleur personnalisée. Le choix est partagé comme les autres réglages, sous la forme `icon:cbi:<nom>`, suivie de `:theme` ou `:#rrggbb` pour une autre couleur que celle de la marque (par exemple `icon:cbi:aqara-g4:theme`). Le jeu complet, réduit et compressé à la compilation (environ 1,4 Mo), est chargé par le serveur à la première recherche. Seules des formes SVG simples sont acceptées et dessinées, sans script, lien ni style. Les détails des licences sont dans [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ### Sans logos
 
-Si aucune cle API n'est configuree (`VITE_LOGO_DEV_TOKEN` vide ou absent), la visualisation fonctionne normalement avec des **icones generiques** (Lucide Icons) a la place des logos de marques. Aucune erreur ne sera affichee.
+Si aucune clé n’est configurée (`VITE_LOGO_DEV_TOKEN` vide, absente ou invalide), le tableau de bord n’envoie **aucune requête** à logo.dev : chaque appareil affiche l’icône intégrée de son produit ou de sa marque s’il en existe une, sinon l’**icône générique** de son type (Lucide Icons), sans erreur. Les images locales restent disponibles. Une image logo.dev qui ne se charge pas est elle aussi remplacée par l’icône générique.
 
 ## Installation alternative (Node.js)
 
@@ -553,7 +567,7 @@ Les contributions sont les bienvenues !
 
 ## Licence
 
-Ce projet est sous licence MIT. Voir le fichier [LICENSE](LICENSE) pour plus de details.
+Ce projet est sous licence MIT. Voir le fichier [LICENSE](LICENSE) pour plus de details. Les icones integrees et leurs licences sont listees dans [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ### Design
 
