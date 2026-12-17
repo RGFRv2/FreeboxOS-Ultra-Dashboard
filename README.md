@@ -151,8 +151,13 @@ docker-compose up -d
 | `DASHBOARD_PORT` | `7505` | Port d'acces au dashboard |
 | `FREEBOX_HOST` | `mafreebox.freebox.fr` | Hostname de la Freebox |
 | `VITE_LOGO_DEV_TOKEN` | _(vide)_ | Cle API [logo.dev](https://logo.dev) pour les logos des appareils (optionnel) |
+| `DASHBOARD_UPDATE_CHECK` | _(vide)_ | `false` desactive la recherche de nouvelle version sur GitHub |
 
 ### Mise a jour Docker
+
+L'image publiee connait son depot GitHub (`DASHBOARD_REPOSITORY`, fixe par la CI). Quand le dashboard est ouvert, le serveur compare au plus toutes les 6 h la version installee (`package.json`) au plus grand tag `vX.Y.Z` du depot, et un bandeau signale une version plus recente. La mise a jour reste manuelle (ou via Renovate si l'image est figee sur une version). Les images compilees localement ne consultent pas GitHub ; `DASHBOARD_UPDATE_CHECK=false` coupe la verification.
+
+Apres un redeploiement, les onglets ouverts proposent **Actualiser** sous une minute ou au retour sur la page.
 
 ```bash
 # Production (image pre-construite)

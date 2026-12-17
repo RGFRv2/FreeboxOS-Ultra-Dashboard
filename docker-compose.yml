@@ -51,6 +51,8 @@ services:
       - FREEBOX_ALLOWED_URLS=${FREEBOX_ALLOWED_URLS:-}
       # Leave empty: "false" disables Freebox certificate verification (insecure)
       - FREEBOX_TLS_VERIFY=${FREEBOX_TLS_VERIFY:-}
+      # "false" disables the "new version available" check on GitHub
+      - DASHBOARD_UPDATE_CHECK=${DASHBOARD_UPDATE_CHECK:-}
       # Optional: Mock mode for testing different Freebox models
       # - MOCK_FREEBOX_MODEL=ultra  # ultra, delta, pop, revolution
 
