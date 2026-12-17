@@ -118,6 +118,7 @@ class OutageMonitorService {
   getHistory() {
     return {
       monitoringSince: this.history.monitoringSince,
+      boxOnSince: this.history.boxOnSince ?? null,
       intervalSec: OUTAGE_POLL_INTERVAL_MS / 1000,
       active: !this.paused && freeboxApi.isRegistered(),
       lastOkAt: this.state.lastOkAt,
@@ -151,6 +152,12 @@ class OutageMonitorService {
       // started (it may wait hours for the app to be authorized)
       this.history = { ...this.history, monitoringSince: sample.now };
     }
+    // The first boot time seen before the readings started, kept once
+    let started = false;
+    if (this.history.boxOnSince === undefined && state.bootAt !== null && state.bootAt < this.history.monitoringSince) {
+      this.history = { ...this.history, boxOnSince: state.bootAt };
+      started = true;
+    }
     if (events.length) {
       this.history = {
         ...this.history,
@@ -158,7 +165,7 @@ class OutageMonitorService {
       };
       for (const e of events) console.log('[Outages] Recorded', e.kind);
     }
-    if (events.length || !this.historySaved) {
+    if (events.length || started || !this.historySaved) {
       this.historySaved = writeAtomic(this.historyPath, JSON.stringify(this.history)) || this.historySaved;
     }
   }

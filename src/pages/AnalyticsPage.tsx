@@ -37,7 +37,8 @@ import { useConnectionStore } from '../stores/connectionStore';
 import { useSystemStore } from '../stores/systemStore';
 import { useWifiStore } from '../stores/wifiStore';
 import { useLanStore } from '../stores/lanStore';
-import { useUptimeStore } from '../stores/uptimeStore';
+import { useOutageHistory } from '../hooks/useOutageHistory';
+import { computeDailyAvailability, describeDay } from '../utils/dailyAvailability';
 import { useCapabilitiesStore } from '../stores/capabilitiesStore';
 import { DeviceTypeIcon } from '../components/ui/DeviceTypeIcon';
 import { OutageHistory } from '../components/widgets/OutageHistory';
@@ -68,7 +69,7 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({ onBack }) => {
   const { info, temperatureHistory: systemTempHistory } = useSystemStore();
   const { networks, devicesByBand, totalDevices: wifiTotalDevices, fetchWifiStatus } = useWifiStore();
   const { devices, fetchDevices } = useLanStore();
-  const { getHistoryForDisplay } = useUptimeStore();
+  const { data: outageData } = useOutageHistory();
   const { capabilities } = useCapabilitiesStore();
 
   // Sensor name normalization (clean up API names for display)
@@ -211,13 +212,11 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({ onBack }) => {
   const hddAvgTemp = getAvgTemp(hddSensors);
   const fanAvgRpm = getAvgFanRpm(fans);
 
-  // Get uptime data from store
-  const uptimeHistory = getHistoryForDisplay();
-  const uptimePercentage = React.useMemo(() => {
-    if (!uptimeHistory.length) return 100;
-    const upDays = uptimeHistory.filter(d => d.status === 'up').length;
-    return Math.round((upDays / uptimeHistory.length) * 100);
-  }, [uptimeHistory]);
+  // Availability from the server readings (restarts, box unreachable, internet down)
+  const availability = React.useMemo(
+    () => (outageData ? computeDailyAvailability(outageData, Date.now()) : null),
+    [outageData]
+  );
 
   const [activeTab, setActiveTab] = useState<'bandwidth' | 'temperature' | 'wifi' | 'system'>('bandwidth');
   const [timeRange, setTimeRange] = useState<TimeRange>('1h');
@@ -317,12 +316,15 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({ onBack }) => {
 
   // Uptime data for chart
   const uptimeData = React.useMemo(() => {
-    return uptimeHistory.slice(-30).map((day, index) => ({
-      day: index + 1,
-      uptime: day.status === 'up' ? 100 : day.status === 'down' ? 0 : 50,
-      status: day.status
+    return (availability?.days ?? []).map((day) => ({
+      day: new Date(day.start).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }),
+      // Unknown days get a flat grey bar so the 30 days stay visible
+      uptime: day.availability ?? 100,
+      status: day.status,
+      boxOnly: day.boxOnly,
+      label: describeDay(day)
     }));
-  }, [uptimeHistory]);
+  }, [availability]);
 
   // Format KB/s to Freebox-style speed units (kb/s, Mb/s, Gb/s)
   // Input is in KB/s (kilobytes), we convert to bits for display
@@ -1056,7 +1058,7 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({ onBack }) => {
                 Disponibilité
               </div>
               <div className="text-lg font-bold text-white">
-                {uptimePercentage}%
+                {availability?.availability != null ? `${availability.availability}%` : 'N/A'}
               </div>
             </div>
           </div>
@@ -1142,7 +1144,10 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({ onBack }) => {
                     }}
                     labelStyle={{ color: '#9ca3af' }}
                     itemStyle={{ color: '#ffffff' }}
-                    formatter={(value: number) => [`${value}%`, 'Disponibilité']}
+                    labelFormatter={(_label, payload) => payload?.[0]?.payload?.label ?? ''}
+                    formatter={(value: number, _name, item) =>
+                      item?.payload?.status === 'unknown' ? ['pas de données', 'Disponibilité'] : [`${value}%`, 'Disponibilité']
+                    }
                   />
                   <Bar
                     dataKey="uptime"
@@ -1151,7 +1156,13 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({ onBack }) => {
                     {uptimeData.map((entry, index) => (
                       <Cell
                         key={`cell-${index}`}
-                        fill={entry.status === 'up' ? COLORS.green : entry.status === 'down' ? COLORS.red : COLORS.orange}
+                        fill={
+                          entry.status === 'unknown' ? '#374151'
+                            : entry.status === 'down' ? COLORS.red
+                            : entry.status === 'partial' ? COLORS.orange
+                            : COLORS.green
+                        }
+                        fillOpacity={entry.boxOnly || entry.status === 'unknown' ? 0.4 : 1}
                       />
                     ))}
                   </Bar>

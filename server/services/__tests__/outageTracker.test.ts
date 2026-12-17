@@ -152,6 +152,12 @@ describe('outage history files', () => {
     }
   });
 
+  it('keeps the boot seen before the readings, only when it predates them', () => {
+    assert.equal(parseOutageHistory(JSON.stringify({ monitoringSince: T0, boxOnSince: T0 - MIN }), T0).boxOnSince, T0 - MIN);
+    assert.equal(parseOutageHistory(JSON.stringify({ monitoringSince: T0, boxOnSince: T0 + MIN }), T0).boxOnSince, undefined);
+    assert.equal(parseOutageHistory(JSON.stringify({ monitoringSince: T0, boxOnSince: 'x' }), T0).boxOnSince, undefined);
+  });
+
   it('keeps valid events, drops malformed ones and unknown fields', () => {
     const raw = JSON.stringify({
       monitoringSince: T0 - 1000,
@@ -164,6 +170,7 @@ describe('outage history files', () => {
     });
     const h = parseOutageHistory(raw, T0);
     assert.equal(h.monitoringSince, T0 - 1000);
+    assert.equal(h.boxOnSince, undefined);
     assert.deepEqual(h.events, [
       { kind: 'box_unreachable', from: T0 - 2 * MIN, to: T0 - MIN, endUnknown: true },
       { kind: 'box_reboot', at: T0, bootAt: T0 - MIN, lastSeenAt: null }

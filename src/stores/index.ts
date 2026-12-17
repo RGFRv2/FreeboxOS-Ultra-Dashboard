@@ -6,7 +6,6 @@ export { useLanStore } from './lanStore';
 export { useDownloadsStore } from './downloadsStore';
 export { useVmStore } from './vmStore';
 export { useHistoryStore } from './historyStore';
-export { useUptimeStore } from './uptimeStore';
 export { useTvStore } from './tvStore';
 export { usePhoneStore } from './phoneStore';
 export { useFsStore } from './fsStore';
