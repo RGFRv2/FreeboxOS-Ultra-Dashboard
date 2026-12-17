@@ -400,12 +400,13 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({ onBack }) => {
 
       <div className="p-4 md:p-6 max-w-[1920px] mx-auto space-y-6">
       {/* Tab Navigation */}
-      <div className="flex gap-2 border-b border-gray-800 pb-2 overflow-x-auto [scrollbar-width:none] [&>button]:shrink-0 [&>button]:whitespace-nowrap">
+      {/* Four columns on phones: a scrolling row swallowed the first tap on iOS */}
+      <div className="grid grid-cols-4 gap-1 sm:flex sm:gap-2 border-b border-gray-800 pb-2">
         {tabs.map(tab => (
           <button
             key={tab.id}
             onClick={() => setActiveTab(tab.id)}
-            className={`flex items-center gap-2 px-4 py-2 rounded-t-lg transition-colors ${
+            className={`flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 px-1 sm:px-4 py-2 rounded-t-lg text-xs sm:text-base text-center leading-tight transition-colors ${
               activeTab === tab.id
                 ? 'bg-[#1a1a1a] text-white border-b-2 border-blue-500'
                 : 'text-gray-500 hover:text-gray-300'
