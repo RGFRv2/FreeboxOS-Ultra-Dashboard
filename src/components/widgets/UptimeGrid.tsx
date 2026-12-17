@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Clock, RefreshCw, HelpCircle } from 'lucide-react';
 import { useOutageHistory } from '../../hooks/useOutageHistory';
-import { computeDailyAvailability, describeDay } from '../../utils/dailyAvailability';
+import { computeDailyAvailability, describeDay, describeOutages } from '../../utils/dailyAvailability';
 
 interface UptimeGridProps {
   uptimeSeconds?: number;
@@ -101,6 +101,17 @@ export const UptimeGrid: React.FC<UptimeGridProps> = ({
         <span>30 jours</span>
         <span>Aujourd'hui</span>
       </div>
+
+      {/* Outages over the period, the details are in the Stats page */}
+      {summary && (() => {
+        const outages = describeOutages(summary);
+        return (
+          <div className="text-center text-xs text-gray-400 mt-1">
+            <p>{outages.total}</p>
+            {outages.last && <p className="text-gray-500">{outages.last}</p>}
+          </div>
+        );
+      })()}
 
       {/* Current uptime */}
       <div className="flex items-center justify-center gap-2 mt-2 py-2 bg-[#1a1a1a] rounded-lg">

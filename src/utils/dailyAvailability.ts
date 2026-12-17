@@ -24,6 +24,12 @@ export interface AvailabilitySummary {
   /** Over all covered time, one decimal; null when nothing is known */
   availability: number | null;
   daysWithData: number;
+  /** Outages over the days shown: a restart and the internet outage it causes count once */
+  outages: number;
+  /** Total down time over the days shown */
+  downMs: number;
+  /** Most recent outage over the days shown; ongoing when the internet is still down */
+  lastOutage: { from: number; to: number; ongoing: boolean } | null;
 }
 
 type Interval = [number, number];
@@ -92,15 +98,40 @@ export function computeDailyAvailability(history: OutageHistory, now: number, da
       boxOnly: coveredMs > 0 && end <= history.monitoringSince
     });
   }
+  const windowStart = Math.max(result[0].start, knownFrom);
+  const shown = down.filter(([a, b]) => overlap(a, b, windowStart, now) > 0);
+  const last = shown[shown.length - 1];
   return {
     days: result,
     availability: pct(totalDown, totalCovered),
-    daysWithData: result.filter((d) => d.status !== 'unknown').length
+    daysWithData: result.filter((d) => d.status !== 'unknown').length,
+    outages: shown.length,
+    downMs: totalDown,
+    lastOutage: last
+      ? { from: last[0], to: Math.min(last[1], now), ongoing: history.wanDownSince !== null && last[1] >= now }
+      : null
   };
 }
 
 const formatDay = (start: number): string =>
   new Date(start).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
+
+const formatTime = (ms: number): string =>
+  new Date(ms).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+
+/** Short outage summary under the grid: how many, how long, and the last one */
+export function describeOutages(summary: AvailabilitySummary, days = 30): { total: string; last: string | null } {
+  if (summary.daysWithData === 0) return { total: 'Pas encore de relevé', last: null };
+  const period = summary.daysWithData < days ? `${summary.daysWithData} j relevés` : `${days} j`;
+  if (summary.outages === 0) return { total: `Aucune coupure sur ${period}`, last: null };
+  const count = summary.outages > 1 ? `${summary.outages} coupures` : '1 coupure';
+  const total = `${count} sur ${period} · ${formatOutageDuration(summary.downMs)} au total`;
+  const o = summary.lastOutage!;
+  const last = o.ongoing
+    ? `En cours depuis le ${formatDay(o.from)} à ${formatTime(o.from)}`
+    : `Dernière : ${formatDay(o.from)} à ${formatTime(o.from)} · ${formatOutageDuration(o.to - o.from)}`;
+  return { total, last };
+}
 
 /** Tooltip text for one day */
 export function describeDay(day: DayAvailability): string {
