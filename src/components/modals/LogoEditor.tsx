@@ -8,6 +8,7 @@ import { useLanStore } from '../../stores/lanStore';
 import {
   formatIconChoice, isLocalLogo, isSharedLogo, logoKey, normalizeDomain, parseIconChoice, type IconChoice,
 } from '../../utils/deviceLogo';
+import { MAX_LOCAL_LOGO_BYTES, MAX_SVG_BYTES, isSvgFile, svgToPngDataUrl } from '../../utils/svgToPng';
 import type { Device } from '../../types';
 
 function modeOf(value: string) {
@@ -52,16 +53,30 @@ export function LogoEditor({ device, close }: { device?: Device; close: () => vo
     return () => clearTimeout(timer);
   }, [domain, mode]);
 
+  // Only the last file chosen is kept, even if an earlier SVG finishes converting later.
+  const fileRequest = React.useRef(0);
   function readFile(image?: File) {
     if (!image) return;
+    const request = ++fileRequest.current;
     setError('');
     setFile('');
-    if (!['image/png', 'image/jpeg', 'image/webp'].includes(image.type) || image.size > 256 * 1024) {
-      setError('Choisissez une image PNG, JPEG ou WebP de 256 Ko maximum.');
+    if (isSvgFile(image)) {
+      if (image.size > MAX_SVG_BYTES) {
+        setError('Choisissez un SVG de 512 Ko maximum.');
+        return;
+      }
+      // Converted to PNG here: the SVG is neither stored nor sent.
+      svgToPngDataUrl(image)
+        .then(png => { if (request === fileRequest.current) setFile(png); })
+        .catch(() => { if (request === fileRequest.current) setError('Impossible de convertir ce SVG en image.'); });
+      return;
+    }
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(image.type) || image.size > MAX_LOCAL_LOGO_BYTES) {
+      setError('Choisissez une image PNG, JPEG ou WebP de 256 Ko maximum, ou un SVG de 512 Ko maximum.');
       return;
     }
     const reader = new FileReader();
-    reader.onload = () => setFile(String(reader.result));
+    reader.onload = () => { if (request === fileRequest.current) setFile(String(reader.result)); };
     reader.onerror = () => setError('Impossible de lire cette image.');
     reader.readAsDataURL(image);
   }
@@ -123,8 +138,8 @@ export function LogoEditor({ device, close }: { device?: Device; close: () => vo
         <datalist id={domainsId}>{brandDomains.map(d => <option key={d} value={d} />)}</datalist>
         {domain && !normalizeDomain(domain) && <span className="text-xs text-amber-300">Indiquez un domaine sans chemin ni paramètres.</span>}
       </label>}
-      {mode === 'file' && <label className="block text-xs text-gray-400">PNG, JPEG ou WebP · 256 Ko maximum
-        <input className="mt-2 block w-full text-sm" type="file" accept="image/png,image/jpeg,image/webp"
+      {mode === 'file' && <label className="block text-xs text-gray-400">PNG, JPEG ou WebP · 256 Ko maximum ; SVG · 512 Ko maximum, converti en PNG
+        <input className="mt-2 block w-full text-sm" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg"
           onChange={event => { setFailed(''); readFile(event.target.files?.[0]); }} />
       </label>}
       {custom && url && failed === url && <p role="alert" className="text-red-300">Impossible de charger ce logo.</p>}
