@@ -6,6 +6,8 @@ export type OutageEvent =
 
 export interface OutageHistory {
   monitoringSince: number;
+  /** The box was on from this time, before the readings started */
+  boxOnSince?: number | null;
   intervalSec: number;
   active: boolean;
   lastOkAt: number | null;

@@ -146,6 +146,9 @@ const RETENTION_MS = 400 * 24 * 3600 * 1000;
 export interface OutageHistoryFile {
   version: 1;
   monitoringSince: number;
+  /** Boot of the box seen by the first samples, when it predates them: the box
+   *  was on from then, which later restarts would otherwise hide */
+  boxOnSince?: number;
   events: OutageEvent[];
 }
 
@@ -196,11 +199,16 @@ export function parseOutageHistory(raw: string, now: number): OutageHistoryFile 
   const events = Array.isArray(d.events)
     ? d.events.map(toEvent).filter((e): e is OutageEvent => e !== null)
     : [];
+  const monitoringSince = typeof d.monitoringSince === 'number' && Number.isFinite(d.monitoringSince)
+    ? d.monitoringSince
+    : now;
+  const boxOnSince = typeof d.boxOnSince === 'number' && Number.isFinite(d.boxOnSince) && d.boxOnSince < monitoringSince
+    ? d.boxOnSince
+    : undefined;
   return {
     version: 1,
-    monitoringSince: typeof d.monitoringSince === 'number' && Number.isFinite(d.monitoringSince)
-      ? d.monitoringSince
-      : now,
+    monitoringSince,
+    ...(boxOnSince !== undefined ? { boxOnSince } : {}),
     events: pruneEvents(events, now)
   };
 }

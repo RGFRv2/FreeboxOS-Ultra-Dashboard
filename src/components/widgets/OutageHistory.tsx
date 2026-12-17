@@ -1,17 +1,14 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import { Power, WifiOff, Unplug, AlertTriangle } from 'lucide-react';
-import { api } from '../../api/client';
-import { API_ROUTES } from '../../utils/constants';
+import { useOutageHistory } from '../../hooks/useOutageHistory';
 import {
   formatOutageDuration,
   outageDurationMs,
   outageEnd,
   summarizeOutages,
-  type OutageEvent,
-  type OutageHistory as OutageHistoryData
+  type OutageEvent
 } from '../../utils/outageSummary';
 
-const REFRESH_MS = 60_000;
 const MAX_ROWS = 30;
 
 const formatDateTime = (ms: number) =>
@@ -57,32 +54,7 @@ function describe(e: OutageEvent): { icon: React.ElementType; color: string; tit
 }
 
 export const OutageHistory: React.FC = () => {
-  const [data, setData] = useState<OutageHistoryData | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    const load = async () => {
-      try {
-        const res = await api.get<OutageHistoryData>(API_ROUTES.CONNECTION_OUTAGES);
-        if (cancelled) return;
-        if (res.success && res.result) {
-          setData(res.result);
-          setFailed(false);
-        } else {
-          setFailed(true);
-        }
-      } catch {
-        if (!cancelled) setFailed(true);
-      }
-    };
-    void load();
-    const id = setInterval(load, REFRESH_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(id);
-    };
-  }, []);
+  const { data, failed } = useOutageHistory();
 
   const summary = useMemo(() => (data ? summarizeOutages(data.events, Date.now()) : null), [data]);
 
