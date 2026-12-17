@@ -5,6 +5,7 @@ import {config, API_ENDPOINTS} from '../config.js';
 // SECURITY: Freebox requests verify the box certificate against the Freebox
 // root CAs (see freeboxTls.ts) instead of disabling TLS checks process-wide.
 import {freeboxHttp, isSecureFreeboxUrl} from './freeboxTls.js';
+import {freeboxAuthError} from './freeboxAuthErrors.js';
 
 interface TokenData {
     appToken: string;
@@ -277,7 +278,7 @@ export class FreeboxApiService {
         }>('GET', `${API_ENDPOINTS.LOGIN_AUTHORIZE}${trackId}`, undefined, false);
 
         if (!response.success || !response.result) {
-            throw new Error(response.msg || 'Failed to check registration status');
+            throw freeboxAuthError(response.error_code, response.msg, 'Failed to check registration status');
         }
 
         if (response.result.challenge) {
@@ -295,7 +296,7 @@ export class FreeboxApiService {
         }>('GET', API_ENDPOINTS.LOGIN, undefined, false);
 
         if (!response.success || !response.result) {
-            throw new Error(response.msg || 'Failed to get challenge');
+            throw freeboxAuthError(response.error_code, response.msg, 'Failed to get challenge');
         }
 
         this.challenge = response.result.challenge;
@@ -312,7 +313,8 @@ export class FreeboxApiService {
         await this.getChallenge();
 
         if (!this.challenge) {
-            throw new Error('No challenge available');
+            // Seen while the box boots: it answers before its login service is ready
+            throw freeboxAuthError('invalid_response', undefined, 'No challenge available');
         }
 
         const password = this.computePassword(this.challenge);
@@ -333,7 +335,7 @@ export class FreeboxApiService {
         );
 
         if (!response.success || !response.result) {
-            throw new Error(response.msg || response.error_code || 'Login failed');
+            throw freeboxAuthError(response.error_code, response.msg, 'Login failed');
         }
 
         this.sessionToken = response.result.session_token;
