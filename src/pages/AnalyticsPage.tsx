@@ -406,6 +406,8 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({ onBack }) => {
           <button
             key={tab.id}
             onClick={() => setActiveTab(tab.id)}
+            // Switch on touch release: Safari on iPhone sometimes dropped the click of the first tap
+            onPointerUp={e => { if (e.pointerType !== 'mouse') setActiveTab(tab.id); }}
             className={`flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 px-1 sm:px-4 py-2 rounded-t-lg text-xs sm:text-base text-center leading-tight transition-colors ${
               activeTab === tab.id
                 ? 'bg-[#1a1a1a] text-white border-b-2 border-blue-500'
