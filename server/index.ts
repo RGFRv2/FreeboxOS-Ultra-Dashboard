@@ -37,6 +37,7 @@ import notificationsRoutes from './routes/notifications.js';
 import speedtestRoutes from './routes/speedtest.js';
 import capabilitiesRoutes from './routes/capabilities.js';
 import dhcpRoutes from './routes/dhcp.js';
+import iconsRoutes from './routes/icons.js';
 
 const app = express();
 
@@ -152,6 +153,7 @@ app.use('/api/notifications', notificationsRoutes);
 app.use('/api/speedtest', speedtestRoutes);
 app.use('/api/capabilities', capabilitiesRoutes);
 app.use('/api/dhcp', dhcpRoutes);
+app.use('/api/icons', iconsRoutes);
 
 // Health check
 app.get('/api/health', (_req, res) => {

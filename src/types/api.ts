@@ -223,6 +223,12 @@ export interface LanHost {
   last_activity: number;
   first_activity: number;
   names: { name: string; source: string }[];
+  // Discovery data, possibly trimmed by the server: only upnp.manufacturer and the mDNS
+  // service types ("Service: hue" keys or "_hue._tcp") are read, for the device logo.
+  info?: {
+    mdns?: Record<string, unknown> | string[];
+    upnp?: Record<string, unknown>;
+  };
   l3connectivities: {
     addr: string;
     af: 'ipv4' | 'ipv6';

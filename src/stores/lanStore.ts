@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { api } from '../api/client';
 import { API_ROUTES } from '../utils/constants';
 import { classifyDeviceType } from '../utils/deviceTypes';
+import { logoHints } from '../utils/logoInference';
 import { isSharedLogo, type LogoPreferences } from '../utils/deviceLogo';
 import type { ApiResponse, LanHost } from '../types/api';
 import type { Device } from '../types';
@@ -135,6 +136,7 @@ export const useLanStore = create<LanState>((set, get) => ({
               mac,
               ip: ipv4?.addr,
               vendor: host.vendor_name,
+              logoHints: logoHints(host),
               isRepeater,
               repeaterId: host.repeater_id,
               parentId: host.parent_id,

@@ -1,3 +1,5 @@
+import type { LogoHints } from '../utils/logoInference';
+
 // Re-export all API types
 export * from './api';
 
@@ -44,6 +46,7 @@ export interface Device {
   mac?: string;
   ip?: string;
   vendor?: string;
+  logoHints?: LogoHints;
   isRepeater?: boolean;
   repeaterId?: number;
   parentId?: string;

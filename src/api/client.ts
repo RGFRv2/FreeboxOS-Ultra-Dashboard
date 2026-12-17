@@ -20,11 +20,13 @@ class ApiClient {
   private async request<T>(
     method: string,
     endpoint: string,
-    body?: unknown
+    body?: unknown,
+    signal?: AbortSignal
   ): Promise<ApiResponse<T>> {
     const url = `${this.baseUrl}${endpoint}`;
     const options: RequestInit = {
       method,
+      signal,
       headers: {
         'Content-Type': 'application/json'
       },
@@ -102,6 +104,9 @@ class ApiClient {
 
       return data as ApiResponse<T>;
     } catch (error) {
+      if (signal?.aborted) {
+        return { success: false, error: { code: 'ABORTED', message: 'Requête annulée' } };
+      }
       console.error(`[API] ${method} ${endpoint} failed:`, error);
       return {
         success: false,
@@ -113,8 +118,8 @@ class ApiClient {
     }
   }
 
-  async get<T>(endpoint: string): Promise<ApiResponse<T>> {
-    return this.request<T>('GET', endpoint);
+  async get<T>(endpoint: string, signal?: AbortSignal): Promise<ApiResponse<T>> {
+    return this.request<T>('GET', endpoint, undefined, signal);
   }
 
   async post<T>(endpoint: string, body?: unknown): Promise<ApiResponse<T>> {
