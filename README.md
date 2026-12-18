@@ -78,7 +78,7 @@ Docker est la methode recommandee pour deployer sur NAS (Synology, QNAP), Raspbe
 
 ### Deux methodes de deploiement
 
-Le `docker-compose.yml` du depot construit l'image depuis les sources (bloc `build:`). La CI publie aussi l'image sur GitHub Container Registry : `ghcr.io/rgfrv2/freeboxos-ultra-dashboard`, pour `linux/amd64` et `linux/arm64`. Tags : `latest` et `main` (branche `main`), et le numero de version (par exemple `1.1.0`).
+Le `docker-compose.yml` du depot construit l'image depuis les sources (bloc `build:`). La CI publie aussi l'image sur GitHub Container Registry : `ghcr.io/rgfrv2/freeboxos-ultra-dashboard`, pour `linux/amd64` et `linux/arm64`. Tags : `latest` et `main` suivent la branche `main`. Le numero de version (par exemple `1.2.0`) et sa forme courte (`1.2`) ne sont publies qu'a chaque release (tag Git `v1.2.0`) : une image figee sur une version ne change donc plus.
 
 #### Image pre-construite (ghcr.io)
 
@@ -87,7 +87,7 @@ Dans `docker-compose.yml`, remplacez le bloc `build:` du service `freebox-dashbo
 ```yaml
 services:
   freebox-dashboard:
-    image: ghcr.io/rgfrv2/freeboxos-ultra-dashboard:1.1.0
+    image: ghcr.io/rgfrv2/freeboxos-ultra-dashboard:1.2.0
 ```
 
 ```bash
@@ -109,7 +109,7 @@ docker run -d --name freebox-dashboard --restart unless-stopped \
   --read-only --tmpfs /tmp:size=16m \
   --cap-drop ALL --security-opt no-new-privileges:true \
   --cpus 1 --memory 256m --pids-limit 64 \
-  ghcr.io/rgfrv2/freeboxos-ultra-dashboard:1.1.0
+  ghcr.io/rgfrv2/freeboxos-ultra-dashboard:1.2.0
 ```
 
 L'image definit deja `NODE_ENV=production`, `PORT=3000`, `FREEBOX_HOST=mafreebox.freebox.fr` et `FREEBOX_TOKEN_FILE=/app/data/freebox_token.json`. Les autres variables (voir [Configuration](#configuration)) se passent avec `-e` ou `--env-file`.
