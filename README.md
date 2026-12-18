@@ -13,7 +13,7 @@
 
 **Un dashboard moderne et complet pour la Freebox Ultra, Delta & Pop**
 
-[Installation Docker](#installation-docker-recommandee) | [Fonctionnalites](#fonctionnalites) | [Configuration](#configuration) | [Developpement](#developpement)
+[Installation Docker](#installation-docker-recommandee) | [Fonctionnalites](#fonctionnalites) | [Configuration](#configuration) | [Securite](#securite-docker) | [Developpement](#developpement) | [Tests](#tests)
 
 </div>
 
@@ -58,7 +58,14 @@ Freebox OS Ultra Dashboard est une interface web alternative pour gerer votre Fr
 ![Screenshot 14](img-capture/14.png)
 ![Screenshot 15](img-capture/15.png)
 ![Visualisation Reseau](img-capture/16.png)
-![Visualisation Reseau - Logos](img-capture/17.png)
+![Visualisation Reseau - Recherche et filtres](img-capture/17.png)
+![Accueil - Ping et coupures](img-capture/18.png)
+![Analytique - Historique des coupures](img-capture/19.png)
+
+<p align="center">
+  <img src="img-capture/20.png" alt="Accueil sur mobile" width="300">
+  <img src="img-capture/21.png" alt="Reseau sur mobile - Filtres" width="300">
+</p>
 </details>
 
 ## Installation Docker (Recommandee)
@@ -71,28 +78,56 @@ Docker est la methode recommandee pour deployer sur NAS (Synology, QNAP), Raspbe
 
 ### Deux methodes de deploiement
 
-#### Production (Image pre-construite - Recommande)
+Le `docker-compose.yml` du depot construit l'image depuis les sources (bloc `build:`). La CI publie aussi l'image sur GitHub Container Registry : `ghcr.io/rgfrv2/freeboxos-ultra-dashboard`, pour `linux/amd64` et `linux/arm64`. Tags : `latest` et `main` (branche `main`), et le numero de version (par exemple `1.1.0`).
 
-Utilise l'image officielle depuis GitHub Container Registry :
+#### Image pre-construite (ghcr.io)
+
+Dans `docker-compose.yml`, remplacez le bloc `build:` du service `freebox-dashboard` par l'image, de preference figee sur une version :
+
+```yaml
+services:
+  freebox-dashboard:
+    image: ghcr.io/rgfrv2/freeboxos-ultra-dashboard:1.1.0
+```
 
 ```bash
-# Lancer le conteneur avec l'image pre-construite
-docker-compose up -d
+docker compose pull
+docker compose up -d
 ```
 
 **Avantages :**
-- Demarrage ultra-rapide (pas de compilation)
-- Image testee et validee
-- Mises a jour automatiques avec `docker-compose pull`
+- Demarrage rapide (pas de compilation)
+- Image testee par la CI avant publication
+- Bandeau de nouvelle version (voir [Mise a jour Docker](#mise-a-jour-docker))
 
-#### Developpement local (Build depuis les sources)
+Sans Docker Compose, cette commande reprend les reglages de `docker-compose.yml` :
+
+```bash
+docker run -d --name freebox-dashboard --restart unless-stopped \
+  -p 7505:3000 \
+  -v freebox_dashboard_data:/app/data \
+  --read-only --tmpfs /tmp:size=16m \
+  --cap-drop ALL --security-opt no-new-privileges:true \
+  --cpus 1 --memory 256m --pids-limit 64 \
+  ghcr.io/rgfrv2/freeboxos-ultra-dashboard:1.1.0
+```
+
+L'image definit deja `NODE_ENV=production`, `PORT=3000`, `FREEBOX_HOST=mafreebox.freebox.fr` et `FREEBOX_TOKEN_FILE=/app/data/freebox_token.json`. Les autres variables (voir [Configuration](#configuration)) se passent avec `-e` ou `--env-file`.
+
+#### Build depuis les sources
 
 Pour tester des modifications ou contribuer :
 
 ```bash
-# Build et lancement local
+# Build et lancement avec docker-compose.yml
+docker compose up -d --build
+
+# Variante : conteneur freebox-dashboard-local, volume freebox_dashboard_data_local,
+# serveur MCP construit depuis mcp-server/
 docker-compose -f docker-compose.local.yml up -d --build
 ```
+
+Une image construite localement ne connait pas son depot GitHub (`DASHBOARD_REPOSITORY` vide) : elle ne cherche pas de nouvelle version.
 
 #### Mode developpement avec Hot Reload
 
@@ -119,14 +154,14 @@ Les modifications de fichiers sources sont automatiquement detectees et applique
 
 ```bash
 # Cloner le depot
-git clone https://github.com/HGHugo/FreeboxOS-Ultra-Dashboard.git
+git clone https://github.com/RGFRv2/FreeboxOS-Ultra-Dashboard.git
 cd FreeboxOS-Ultra-Dashboard
 
-# Lancer avec l'image pre-construite (PRODUCTION)
-docker-compose up -d
+# Build et lancement (docker-compose.yml)
+docker compose up -d --build
 
-# OU build local (DEVELOPPEMENT)
-docker-compose -f docker-compose.local.yml up -d --build
+# Mot de passe genere au premier demarrage (si DASHBOARD_PASSWORD est vide)
+docker compose logs freebox-dashboard | grep -A1 "Mot de passe du dashboard"
 ```
 
 Le dashboard sera accessible sur :
@@ -146,12 +181,14 @@ echo "DASHBOARD_PORT=8080" > .env
 docker-compose up -d
 ```
 
+Ces deux variables ne servent qu'au fichier Compose :
+
 | Variable | Defaut | Description |
 |----------|--------|-------------|
-| `DASHBOARD_PORT` | `7505` | Port d'acces au dashboard |
-| `FREEBOX_HOST` | `mafreebox.freebox.fr` | Hostname de la Freebox |
-| `VITE_LOGO_DEV_TOKEN` | _(vide)_ | Clé publique `pk_…` [logo.dev](https://logo.dev) pour les logos des appareils, lue au démarrage du conteneur (optionnel, voir [Logos des appareils](#logos-des-appareils-optionnel)) |
-| `DASHBOARD_UPDATE_CHECK` | _(vide)_ | `false` desactive la recherche de nouvelle version sur GitHub |
+| `DASHBOARD_PORT` | `7505` | Port d'acces au dashboard sur l'hote |
+| `DASHBOARD_BIND` | `0.0.0.0` | Adresse d'ecoute sur l'hote : `127.0.0.1` pour un acces local uniquement, ou l'IP LAN de la machine |
+
+`docker-compose.yml` transmet aussi au conteneur `VITE_LOGO_DEV_TOKEN`, `FREEBOX_HOST`, `DASHBOARD_PASSWORD`, `TRUST_PROXY`, `FREEBOX_ALLOWED_URLS`, `FREEBOX_TLS_VERIFY` et `DASHBOARD_UPDATE_CHECK`. Les autres variables du serveur (voir [Configuration](#configuration)) doivent etre ajoutees a la liste `environment` du service.
 
 ### Mise a jour Docker
 
@@ -160,17 +197,27 @@ L'image publiee connait son depot GitHub (`DASHBOARD_REPOSITORY`, fixe par la CI
 Apres un redeploiement, les onglets ouverts proposent **Actualiser** sous une minute ou au retour sur la page.
 
 ```bash
-# Production (image pre-construite)
-docker-compose pull
-docker-compose up -d
+# Image pre-construite : changer le tag de l'image, puis
+docker compose pull
+docker compose up -d
 
-# Developpement local (rebuild)
-docker-compose -f docker-compose.local.yml up -d --build
+# Build depuis les sources
+git pull
+docker compose up -d --build
 ```
 
 ### Persistance du token
 
-Le token d'authentification est automatiquement sauvegarde dans un volume Docker (`freebox_dashboard_data`). Il persiste entre les redemarrages et mises a jour du conteneur.
+Le token d'authentification est automatiquement sauvegarde dans un volume Docker (`freebox_dashboard_data`, monte sur `/app/data`). Il persiste entre les redemarrages et mises a jour du conteneur.
+
+Le meme volume contient aussi :
+- `dashboard_password` : le mot de passe genere au premier demarrage
+- `.device-logos.json` : les logos choisis pour le reseau et par appareil
+- `.outage_history.json` et `.outage_state.json` : l'historique des coupures
+- `.outage_monitor_paused` : present apres une deconnexion explicite de la Freebox
+- `.reboot_schedule.json` : le planning de redemarrage
+
+Le serveur cree le token et ces fichiers avec les droits `0600`, sauf le planning de redemarrage.
 
 ### Commandes Docker utiles
 
@@ -196,6 +243,39 @@ L'image Docker est configuree avec les bonnes pratiques de securite :
 - Utilisateur non-root (`freebox`)
 - Health check automatique
 - Variables d'environnement configurables (pas de secrets hardcodes)
+
+Ce fork durcit aussi le serveur et le conteneur. Le detail des failles corrigees est dans [SECURITY.md](SECURITY.md).
+
+#### Acces au dashboard
+- **Mot de passe obligatoire** - `DASHBOARD_PASSWORD`, ou un mot de passe aleatoire genere au premier demarrage (voir [Mot de passe du dashboard](#mot-de-passe-du-dashboard)). Le serveur ne garde en memoire qu'une empreinte scrypt salee.
+- **Session** - Cookie `HttpOnly` et `SameSite=Strict`, valable 7 jours, avec `Secure` quand la requete arrive en HTTPS (derriere un proxy declare par `TRUST_PROXY`). Les sessions sont gardees en memoire : un redemarrage du serveur deconnecte les navigateurs.
+- **Anti-bruteforce** - Apres 5 echecs, une adresse IP est bloquee jusqu'a 15 minutes apres le premier echec.
+- **Toute l'API est protegee** - Chaque route `/api` exige une session, sauf `/api/health`, `/api/dashboard-auth/status` et `/api/dashboard-auth/login`. Le WebSocket `/ws/connection` aussi. Le controle a lieu avant la lecture du corps JSON.
+- **Verification d'origine** - Les requetes qui modifient (autres que GET, HEAD, OPTIONS) et l'ouverture du WebSocket sont refusees si l'en-tete `Origin` ne correspond pas a l'hote (CSRF, detournement de WebSocket). `X-Forwarded-Host` n'est lu que depuis un proxy de confiance.
+- **Pas de CORS en production** - Le frontend est servi par la meme origine. En developpement, seuls `http://localhost:3000` et `http://localhost:5173` sont acceptes.
+
+#### En-tetes HTTP
+Le serveur pose lui-meme ses en-tetes (sans helmet) :
+- `Content-Security-Policy` : scripts limites a la meme origine, connexions a la meme origine et en WebSocket, images limitees a `img.logo.dev`, `cdn.jsdelivr.net` et aux adresses Freebox autorisees, `frame-ancestors 'none'`, `object-src 'none'`
+- `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin`
+- `X-Powered-By` desactive
+
+#### Liaison avec la Freebox
+- **TLS verifie** - Le serveur n'accepte que les deux autorites racines Freebox (ECC et RSA) publiees dans le [SDK](https://dev.freebox.fr/sdk/os/), pour l'API comme pour le WebSocket. En acces par IP, le certificat est verifie au nom `mafreebox.freebox.fr`. `FREEBOX_TLS_VERIFY=false` coupe cette verification (deconseille, un avertissement s'affiche au demarrage) ; HTTPS reste obligatoire et les redirections sont refusees.
+- **Adresses autorisees** - Le serveur ne contacte que `https://mafreebox.freebox.fr`, `FREEBOX_URL`, `https://<FREEBOX_LOCAL_IP>` et les adresses de `FREEBOX_ALLOWED_URLS`, en HTTPS.
+- **Token dans un fichier** - Le token de l'application est ecrit dans `FREEBOX_TOKEN_FILE` avec les droits `0600`. Un fichier plus ouvert, laisse par une ancienne version, est corrige au chargement.
+- **Ping sans shell** - La commande `ping` est lancee par `execFile`, et la cible doit etre une IP ou un nom d'hote valide.
+
+#### Conteneur (`Dockerfile` et `docker-compose.yml`)
+- **Utilisateur non root** - `freebox` (uid 1001). Les fichiers de l'application appartiennent a root ; seul `/app/data` est modifiable.
+- **Serveur precompile** - Le backend est compile par esbuild (`dist-server/index.js`) et lance avec `node`.
+- **Images de base figees** - `node:24.24.0-alpine3.25`.
+- **Systeme de fichiers en lecture seule** - `read_only: true`, avec `/tmp` en tmpfs de 16 Mo.
+- **Capacites retirees** - `cap_drop: ALL` (le ping passe par les sockets ICMP non privilegies) et `no-new-privileges:true`.
+- **Limites** - 1 CPU, 256 Mo de memoire, 64 processus, 32 Mo reserves.
+- **Health check** - `GET /api/health` toutes les 30 s.
+- **Port publie** - Sur `0.0.0.0` par defaut ; `DASHBOARD_BIND=127.0.0.1` le limite a la machine hote.
+- **Contexte de build** - `.dockerignore` exclut les fichiers `.env`, le token et les donnees.
 
 Merci à [Loule95450](https://github.com/Loule95450) & [Rayandri](https://github.com/Rayandri) pour la pull-request.
 
@@ -279,6 +359,10 @@ Au premier lancement, vous devrez autoriser l'application sur la Freebox :
 - **Statut de connexion** - Etat de la ligne fibre, type de connexion, latence
 - **Informations systeme** - Temperature CPU, utilisation memoire, uptime
 - **Appareils connectes** - Liste des appareils sur le reseau local
+- **Ping, gigue et perte** - 5 pings vers `8.8.8.8` a l'ouverture, puis toutes les 60 s : latence moyenne, gigue (ecart-type des temps de reponse) et perte de paquets. Route `GET /api/speedtest/ping` (`target`, `count` de 1 a 20).
+- **Disponibilite sur 30 jours** - Un carre par jour (OK, incident, hors ligne, inconnu), redemarrages marques, pourcentage de disponibilite. Le resume des coupures sous la grille donne leur nombre, leur duree totale et la derniere coupure.
+
+![Accueil - Ping et coupures](img-capture/18.png)
 
 ### WiFi
 - **Gestion des reseaux** - Configuration des bandes 2.4GHz, 5GHz et 6GHz (Ultra uniquement)
@@ -325,6 +409,16 @@ Au premier lancement, vous devrez autoriser l'application sur la Freebox :
 - **Historique bande passante** - Graphiques sur 1h, 24h, 7j
 - **Temperatures** - Evolution des temperatures du systeme
 - **Statistiques reseau** - Donnees detaillees de connexion
+- **Historique des coupures** - Les 30 derniers evenements avec leurs dates et durees, et un resume sur 30 jours (redemarrages, coupures internet, box injoignable)
+
+### Historique des coupures et disponibilite
+- **Releve cote serveur** - Le serveur interroge la box toutes les minutes (toutes les 10 s quand elle ne repond plus), meme sans navigateur ouvert
+- **Trois types d'evenements** - Redemarrage de la box (detecte par son uptime), box injoignable depuis le dashboard (3 echecs de suite), coupure internet (lien WAN pas `up`)
+- **Conservation** - 500 evenements et 400 jours au plus, dans le volume de donnees. Route `GET /api/connection/outages`
+- **Pause** - Une deconnexion explicite de la Freebox arrete le releve jusqu'a la connexion suivante
+- **Grille de l'accueil** - La disponibilite de chaque jour est calculee sur la partie du jour couverte par le releve. Les jours anterieurs au releve, connus seulement par l'uptime de la box, apparaissent en vert pale
+
+![Analytique - Historique des coupures](img-capture/19.png)
 
 ### Visualisation Reseau
 - **Topologie interactive** - Carte du reseau avec la Freebox au centre, l'ISP et tous les appareils connectes
@@ -332,8 +426,28 @@ Au premier lancement, vous devrez autoriser l'application sur la Freebox :
 - **Pan & Zoom** - Navigation libre avec deplacement, zoom molette/boutons et reset
 - **Logos des appareils** - Affichage automatique des icones de produits et des logos de marques (Apple, Samsung, Google, etc.), integres a l'application ([custom-brand-icons](https://github.com/elax46/custom-brand-icons)) ou via [logo.dev](https://logo.dev) (optionnel, voir [configuration](#logos-des-appareils-optionnel))
 - **Mode sans cle** - Fonctionne sans cle API avec les icones integrees et des icones generiques (Lucide Icons)
+- **Logos par appareil** - Reglage par defaut et exceptions par appareil, enregistres par le serveur et partages entre les navigateurs (`PUT /api/lan/logos`, voir [Logos du reseau et des appareils](#logos-du-réseau-et-des-appareils))
+- **Filtres et recherche** - Puces par bande (2.4 GHz, 5 GHz, 6 GHz si la box le gere, Ethernet) et par force du signal Wi-Fi (Fort a partir de -60 dBm, Moyen a partir de -70 dBm, Faible en dessous), avec le nombre d'appareils pour chacune. La recherche porte sur le nom, l'IP et l'adresse MAC, sans tenir compte des accents. Les appareils retenus restent affiches avec leur chemin jusqu'a la Freebox.
+- **Repeteurs Wi-Fi Free** - Repeteurs detectes par l'API repeteur de la Freebox (a defaut par leur modele, leur type ou leur nom), appareils rattaches au repeteur qui les sert, groupes « via <repeteur> », nombre de repeteurs et d'appareils relies dans l'en-tete. Un repeteur peut etre redemarre depuis sa fiche (`POST /api/lan/repeaters/:id/reboot`).
 
 ![Visualisation Reseau](img-capture/16.png)
+![Visualisation Reseau - Recherche et filtres](img-capture/17.png)
+
+### Version mobile
+- **Barre de navigation en bas** - Sous 768 px : Accueil, Reseau, Stats, Reglages et **Menu**. Le menu ouvre les autres pages, la deconnexion et le redemarrage de la Freebox. La barre tient compte de la zone basse de l'iPhone (`safe-area-inset-bottom`).
+- **Page Reseau** - Vue Liste par defaut sur telephone (bouton Liste / Graphique), panneau Filtres et recherche repliable, carte sur toute la hauteur de l'ecran, zoom par pincement a deux doigts.
+- **Cibles tactiles** - Boutons de la carte d'au moins 40 px, champs de saisie en 16 px (pas de zoom automatique sur iOS), commandes visibles sans survol sur les ecrans tactiles.
+- **Grille de disponibilite** - Toucher un jour affiche son detail sous la grille.
+
+<p align="center">
+  <img src="img-capture/20.png" alt="Accueil sur mobile" width="300">
+  <img src="img-capture/21.png" alt="Reseau sur mobile - Filtres" width="300">
+</p>
+
+### Bandeau de mise a jour
+- **Rechargement apres redeploiement** - Quand le serveur sert un nouveau build, les onglets ouverts affichent « Mise a jour installee » et un bouton **Actualiser**.
+- **Nouvelle version** - Avec l'image publiee, un bandeau signale un tag `vX.Y.Z` plus recent sur GitHub, avec un lien vers la release. Il peut etre masque pour cette version.
+- **Verification** - Le navigateur interroge `GET /api/dashboard/version` toutes les 60 s et au retour sur l'onglet ; le serveur consulte GitHub au plus toutes les 6 h. Details dans [Mise a jour Docker](#mise-a-jour-docker).
 
 ## Logos des appareils (optionnel)
 
@@ -389,13 +503,58 @@ La couleur peut être celle de la marque (si elle est connue, éclaircie au beso
 
 Si aucune clé n’est configurée (`VITE_LOGO_DEV_TOKEN` vide, absente ou invalide), le tableau de bord n’envoie **aucune requête** à logo.dev : chaque appareil affiche l’icône intégrée de son produit ou de sa marque s’il en existe une, sinon l’**icône générique** de son type (Lucide Icons), sans erreur. Les images locales restent disponibles. Une image logo.dev qui ne se charge pas est elle aussi remplacée par l’icône générique.
 
+## Configuration
+
+Le serveur lit ces variables d'environnement au demarrage. Hors Docker, il lit aussi un fichier `.env` place a la racine du projet. Avec Docker, voir [Configuration Docker](#configuration-docker) pour celles que `docker-compose.yml` transmet deja.
+
+| Variable | Role | Defaut | Exemple | Usage |
+|----------|------|--------|---------|-------|
+| `DASHBOARD_PASSWORD` | Mot de passe du dashboard (voir ci-dessous) | _(vide)_ : mot de passe genere au premier demarrage | `une-phrase-de-passe-longue` | Normal |
+| `FREEBOX_HOST` | Nom d'hote de la Freebox, pour l'API et le WebSocket natif | `mafreebox.freebox.fr` | `mafreebox.freebox.fr` | Normal |
+| `FREEBOX_URL` | URL complete de l'API Freebox, prioritaire sur `FREEBOX_HOST` pour l'API. HTTPS obligatoire | `https://<FREEBOX_HOST>` | `https://mafreebox.freebox.fr` | Normal (rare) |
+| `FREEBOX_LOCAL_IP` | IP de l'option « IP locale » de la fenetre de connexion, ajoutee aux adresses autorisees en HTTPS | `192.168.1.254` | `192.168.1.254` | Normal (rare) |
+| `FREEBOX_ALLOWED_URLS` | Adresses de Freebox supplementaires, separees par des virgules (HTTPS uniquement) | _(vide)_ | `https://192.168.1.1` | Normal (rare) |
+| `FREEBOX_TOKEN_FILE` | Fichier du token de l'application. Son dossier recoit aussi le mot de passe genere, les logos et l'historique des coupures | `.freebox_token` a la racine du projet ; `/app/data/freebox_token.json` dans l'image | `/app/data/freebox_token.json` | Normal |
+| `FREEBOX_TLS_VERIFY` | `false` coupe la verification du certificat de la Freebox (deconseille) | _(vide)_ : verification active | `false` | Depannage |
+| `TRUST_PROXY` | A definir uniquement derriere un reverse proxy HTTPS : `true`, un nombre de proxys, ou une liste d'adresses ou de sous-reseaux | _(vide)_ : en-tetes `X-Forwarded-*` ignores | `1`, `loopback`, `10.0.0.0/8` | Normal (avec proxy) |
+| `DASHBOARD_UPDATE_CHECK` | `false` desactive la recherche de nouvelle version sur GitHub | _(vide)_ | `false` | Normal |
+| `DASHBOARD_REPOSITORY` | Depot GitHub `proprietaire/nom` dont les tags `vX.Y.Z` sont compares a la version installee. Fixe par la CI dans l'image publiee | _(vide)_ : pas de verification | `RGFRv2/FreeboxOS-Ultra-Dashboard` | Normal (fixe par l'image) |
+| `VITE_LOGO_DEV_TOKEN` | Cle publique [logo.dev](https://logo.dev) (`pk_...`), lue au demarrage du conteneur | _(vide)_ : icones integrees et generiques | `pk_votre_cle_ici` | Normal |
+| `FREEBOX_APP_ID` | Identifiant de l'application aupres de la Freebox | `fr.freeboxos.dashboard` | `fr.freeboxos.dashboard` | Normal (rare, avant la premiere autorisation) |
+| `FREEBOX_APP_NAME` | Nom affiche dans Freebox OS > Gestion des acces | `Freebox Dashboard` | `Freebox Dashboard` | Normal (rare) |
+| `FREEBOX_APP_VERSION` | Version envoyee a la Freebox | `1.0.0` | `1.0.0` | Normal (rare) |
+| `FREEBOX_DEVICE_NAME` | Nom de l'appareil envoye a la Freebox lors de l'enregistrement | `Dashboard Web App` | `Dashboard Web App` | Normal (rare) |
+| `FREEBOX_API_VERSION` | Version de l'API Freebox utilisee | `v14` | `v15` | Developpement |
+| `PORT` | Port d'ecoute du serveur, prioritaire sur `SERVER_PORT` | `3001` ; `3000` dans l'image | `3000` | Normal |
+| `SERVER_PORT` | Port d'ecoute si `PORT` est absent ; port publie de l'API dans `docker-compose.dev.yml` | `3001` | `3001` | Developpement |
+| `HOST` | Adresse d'ecoute du serveur | `0.0.0.0` | `127.0.0.1` (hors Docker, acces local uniquement) | Normal |
+| `NODE_ENV` | `production` sert le frontend compile et desactive CORS | _(vide)_ ; `production` dans l'image | `production` | Normal (fixe par l'image) |
+| `MOCK_FREEBOX_MODEL` | Simule un modele de Freebox : `ultra`, `delta`, `pop`, `revolution` | _(vide)_ | `pop` | Developpement |
+
+### Mot de passe du dashboard
+
+Le dashboard demande un mot de passe avant tout acces a l'API.
+
+- Si `DASHBOARD_PASSWORD` est defini, il est utilise tel quel. Un avertissement s'affiche s'il fait moins de 12 caracteres.
+- Sinon, le serveur reprend le mot de passe stocke dans `dashboard_password`, dans le dossier de `FREEBOX_TOKEN_FILE` (`/app/data` dans l'image).
+- S'il n'existe pas, le serveur en genere un au premier demarrage, l'enregistre dans ce fichier (droits `0600`) et l'affiche une seule fois dans les logs :
+
+```bash
+docker compose logs freebox-dashboard | grep -A1 "Mot de passe du dashboard"
+
+# Pour le relire plus tard
+docker compose exec freebox-dashboard cat /app/data/dashboard_password
+```
+
+Pour en changer, definissez `DASHBOARD_PASSWORD` puis recreez le conteneur (`docker compose up -d`), ou supprimez `dashboard_password` pour en generer un nouveau au redemarrage.
+
 ## Installation alternative (Node.js)
 
 ### Option 1 : Lancement direct
 
 ```bash
 # Cloner le depot
-git clone https://github.com/HGHugo/FreeboxOS-Ultra-Dashboard.git
+git clone https://github.com/RGFRv2/FreeboxOS-Ultra-Dashboard.git
 cd FreeboxOS-Ultra-Dashboard
 
 # Installer les dependances
@@ -408,7 +567,7 @@ npm run build
 npm start
 ```
 
-Le serveur sera accessible sur `http://localhost:3001`
+Le serveur sera accessible sur `http://localhost:3001`. Il ecoute sur toutes les interfaces : ajoutez `HOST=127.0.0.1` dans `.env` pour le limiter a la machine. Le mot de passe genere s'affiche au premier demarrage et reste dans le fichier `dashboard_password` a la racine du projet (voir [Mot de passe du dashboard](#mot-de-passe-du-dashboard)).
 
 ### Option 2 : PM2 (Production)
 
@@ -445,6 +604,23 @@ npm run dev
 npm run build
 ```
 
+## Tests
+
+```bash
+npm test
+```
+
+Le lanceur integre de Node (`node --import tsx --test`) execute les tests de `server/routes/__tests__`, `server/services/__tests__` et `src/utils/__tests__`.
+
+Sans Node sur la machine, l'etape `builder` du `Dockerfile` contient les sources et les dependances de developpement :
+
+```bash
+docker build --target builder -t freebox-dashboard:test .
+docker run --rm --network none freebox-dashboard:test npm test
+```
+
+La CI lance `npm ci` puis `npm test` (Node 22) et ne construit l'image que si les tests passent.
+
 ## Architecture du projet
 
 ```
@@ -463,7 +639,7 @@ freebox-os-ultra-dashboard/
 │   └── utils/                    # Utilitaires (formatters, helpers)
 │
 ├── server/                       # Backend Express
-│   ├── middleware/               # Middlewares (error handler)
+│   ├── middleware/               # Middlewares (error handler, mot de passe du dashboard)
 │   ├── routes/                   # Routes API
 │   │   ├── auth.ts               # Authentification Freebox
 │   │   ├── connection.ts         # Statut connexion
@@ -477,7 +653,17 @@ freebox-os-ultra-dashboard/
 │   │   └── ...
 │   ├── services/
 │   │   ├── freeboxApi.ts         # Client API Freebox
-│   │   └── modelDetection.ts     # Detection modele Freebox
+│   │   ├── freeboxTls.ts         # Verification TLS (CA Freebox)
+│   │   ├── modelDetection.ts     # Detection modele Freebox
+│   │   ├── outageMonitor.ts      # Releve des coupures (toutes les minutes)
+│   │   ├── outageTracker.ts      # Detection des redemarrages et coupures
+│   │   ├── pingParser.ts         # Lecture de la sortie de ping
+│   │   ├── repeaterTopology.ts   # Rattachement aux repeteurs Wi-Fi
+│   │   ├── logoPreferences.ts    # Logos enregistres par le serveur
+│   │   ├── dashboardUpdates.ts   # Recherche de nouvelle version
+│   │   └── ...
+│   ├── routes/__tests__/         # Tests des routes
+│   ├── services/__tests__/       # Tests des services
 │   └── types/                    # Types backend
 │
 ├── dist/                         # Build frontend (production)
@@ -492,7 +678,7 @@ freebox-os-ultra-dashboard/
 |-----------|-------------|
 | **Frontend** | React 19, TypeScript 5.8, Vite 6, Recharts, Lucide Icons |
 | **State** | Zustand |
-| **Backend** | Express 5, Node.js 20, TypeScript |
+| **Backend** | Express 5, Node.js 24 (image Docker), TypeScript |
 | **API** | Freebox OS API v14/v15 |
 | **Style** | Tailwind CSS |
 | **Deploiement** | Docker, PM2 |
@@ -505,11 +691,13 @@ Ce projet utilise l'API officielle Freebox OS. Documentation : [dev.freebox.fr](
 
 | Endpoint | Description |
 |----------|-------------|
+| `/api/dashboard-auth` | Mot de passe du dashboard (statut, connexion, deconnexion) |
 | `/api/auth` | Authentification et gestion du token |
-| `/api/connection` | Statut de connexion internet |
+| `/api/connection` | Statut de connexion internet, historique des coupures (`/outages`) |
 | `/api/system` | Informations systeme, reboot |
 | `/api/wifi` | Configuration WiFi (bandes, WPS, etc.) |
-| `/api/lan` | Appareils reseau, Wake-on-LAN |
+| `/api/lan` | Appareils reseau, repeteurs, logos (`/logos`), Wake-on-LAN |
+| `/api/speedtest` | Ping, gigue, perte et debit |
 | `/api/downloads` | Gestionnaire de telechargements |
 | `/api/fs` | Systeme de fichiers |
 | `/api/vm` | Machines virtuelles |
@@ -518,6 +706,7 @@ Ce projet utilise l'API officielle Freebox OS. Documentation : [dev.freebox.fr](
 | `/api/tv` | Guide TV et enregistrements |
 | `/api/parental` | Controle parental |
 | `/api/settings` | Parametres systeme |
+| `/api/dashboard/version` | Build servi et nouvelle version disponible (image de production) |
 
 ## FAQ
 
