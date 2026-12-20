@@ -33,6 +33,10 @@ freebox_token.json
 dashboard_password
 data/
 
+# Not used by the image build: README screenshots and the mcp-server submodule
+img-capture/
+mcp-server/
+
 # OS files
 .DS_Store
 Thumbs.db
