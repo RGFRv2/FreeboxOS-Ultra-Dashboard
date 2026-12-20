@@ -1,6 +1,12 @@
 import { create } from 'zustand';
 import { api } from '../api/client';
 import { API_ROUTES } from '../utils/constants';
+import {
+  connectionLogStyle,
+  formatConnectionLogMessage,
+  latestConnectionLogs,
+  type RawConnectionLog
+} from '../utils/connectionLog';
 import type { LogEntry } from '../types';
 
 interface HistoryState {
@@ -45,7 +51,7 @@ export const useHistoryStore = create<HistoryState>((set, get) => ({
     try {
       // Fetch multiple sources in parallel - all are optional
       const [connectionLogsRes, callsRes, notificationsRes] = await Promise.allSettled([
-        api.get<Array<{ date: number; type: string; msg: string }>>(API_ROUTES.CONNECTION_LOGS),
+        api.get<RawConnectionLog[]>(API_ROUTES.CONNECTION_LOGS),
         api.get<Array<{ id: number; datetime: number; type: string; name: string; number: string }>>(API_ROUTES.CALLS),
         api.get<Array<{ id: string; created_at: number; type: string; title: string; body: string }>>(API_ROUTES.NOTIFICATIONS)
       ]);
@@ -55,13 +61,13 @@ export const useHistoryStore = create<HistoryState>((set, get) => ({
       // Process connection logs
       if (connectionLogsRes.status === 'fulfilled' && connectionLogsRes.value.success && connectionLogsRes.value.result) {
         const connectionLogs = connectionLogsRes.value.result;
-        for (const log of connectionLogs.slice(0, 10)) {
+        for (const log of latestConnectionLogs(connectionLogs, 10)) {
           logs.push({
-            id: `conn-${log.date}`,
-            type: log.type === 'error' ? 'error' : log.type === 'warning' ? 'warning' : 'info',
-            message: log.msg || 'Événement réseau',
+            // A link and its connection often change in the same second
+            id: `conn-${log.id ?? `${log.date}-${log.type}`}`,
+            ...connectionLogStyle(log),
+            message: formatConnectionLogMessage(log),
             timestamp: formatTimestamp(log.date),
-            icon: log.type === 'up' ? 'wifi' : log.type === 'down' ? 'wifi-off' : 'refresh',
             rawTimestamp: log.date
           });
         }
