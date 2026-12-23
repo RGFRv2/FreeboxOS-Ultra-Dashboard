@@ -40,7 +40,7 @@ router.get('/history', asyncHandler(async (req, res) => {
     console.log('[RRD] Net history - sample keys:', Object.keys(sample));
     console.log('[RRD] Net history - sample values:', JSON.stringify(sample));
   } else {
-    console.log('[RRD] Net history failed or empty:', result.success, result.msg || (result as Record<string, unknown>).error_code);
+    console.log('[RRD] Net history failed or empty:', result.success, result.msg || result.error_code);
   }
 
   res.json(result);
@@ -62,7 +62,7 @@ router.get('/temp-history', asyncHandler(async (req, res) => {
     console.log('[RRD] Temp history - sample keys:', Object.keys(sample));
     console.log('[RRD] Temp history - sample values:', JSON.stringify(sample));
   } else {
-    console.log('[RRD] Temp history failed or empty:', result.success, result.msg || (result as Record<string, unknown>).error_code);
+    console.log('[RRD] Temp history failed or empty:', result.success, result.msg || result.error_code);
   }
 
   res.json(result);

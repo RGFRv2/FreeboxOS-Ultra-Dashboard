@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import cron from 'node-cron';
+import cron, { type ScheduledTask } from 'node-cron';
 import { freeboxApi } from './freeboxApi.js';
 import { config } from '../config.js';
 
@@ -38,7 +38,7 @@ export class InvalidScheduleError extends Error {}
 
 class RebootSchedulerService {
   private schedule: RebootSchedule;
-  private tasks: cron.ScheduledTask[] = [];
+  private tasks: ScheduledTask[] = [];
   private configPath: string;
 
   constructor() {
