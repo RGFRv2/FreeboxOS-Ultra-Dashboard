@@ -11,7 +11,7 @@ import {
   SpeedtestWidget,
   HistoryLog
 } from './components/widgets';
-import { ActionButton, UnsupportedFeature } from './components/ui';
+import { ActionButton } from './components/ui';
 import { LoginModal, TrafficHistoryModal, WifiSettingsModal, CreateVmModal } from './components/modals';
 import { TvPage, PhonePage, FilesPage, VmsPage, AnalyticsPage, SettingsPage, NetworkPage } from './pages';
 import { usePolling } from './hooks/usePolling';
@@ -54,7 +54,7 @@ const App: React.FC = () => {
   const { networks: wifiNetworks, isLoading: wifiLoading, fetchWifiStatus, toggleBss } = useWifiStore();
   const { devices, fetchDevices } = useLanStore();
   const { tasks: downloads, fetchDownloads } = useDownloadsStore();
-  const { vms, isLoading: vmLoading, error: vmError, fetchVms, startVm, stopVm } = useVmStore();
+  const { vms, isLoading: vmLoading, isUnavailable: vmUnavailable, fetchVms, startVm, stopVm } = useVmStore();
   const { logs: historyLogs, isLoading: historyLoading, fetchHistory } = useHistoryStore();
 
   // Capabilities store for model-specific features
@@ -480,16 +480,13 @@ const App: React.FC = () => {
 
           {/* Column 3 - VMs & Fichiers */}
           <div className="flex flex-col gap-6">
+            {/* Hidden when the box has no VM support or the VM API fails */}
+            {supportsVm() && !vmUnavailable && (
             <Card
               title={hasLimitedVmSupport() ? `VMs (max ${getMaxVms()})` : "VMs"}
-              actions={supportsVm() && hasDisk && !vmError ? <ActionButton label="Créer" icon={Plus} onClick={() => setIsCreateVmModalOpen(true)} /> : undefined}
+              actions={hasDisk ? <ActionButton label="Créer" icon={Plus} onClick={() => setIsCreateVmModalOpen(true)} /> : undefined}
             >
-              {!supportsVm() ? (
-                <UnsupportedFeature
-                  feature="Machines Virtuelles"
-                  featureType="vm"
-                />
-              ) : !hasDisk ? (
+              {!hasDisk ? (
                 <div className="text-center py-8">
                   <Server size={32} className="mx-auto text-gray-600 mb-2" />
                   <p className="text-gray-500 text-sm">Aucun disque détecté</p>
@@ -499,14 +496,6 @@ const App: React.FC = () => {
                 </div>
               ) : vmLoading ? (
                 <div className="text-center text-gray-500 py-4">Chargement...</div>
-              ) : vmError ? (
-                <div className="text-center py-8">
-                  <Server size={32} className="mx-auto text-gray-600 mb-2" />
-                  <p className="text-gray-500 text-sm">VMs non disponibles</p>
-                  <p className="text-gray-600 text-xs mt-1">
-                    Cette fonctionnalité n'est pas supportée sur votre modèle
-                  </p>
-                </div>
               ) : vms.length > 0 ? (
                 <VmPanel vms={vms} onToggle={handleVmToggle} />
               ) : (
@@ -519,6 +508,7 @@ const App: React.FC = () => {
                 </div>
               )}
             </Card>
+            )}
 
             <Card
               title="Téléchargements"

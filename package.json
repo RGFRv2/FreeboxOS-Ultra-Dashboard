@@ -14,7 +14,7 @@
     "start:prod": "cross-env NODE_ENV=production node dist-server/index.js",
     "preview": "vite preview",
     "icons:cbi": "node --import tsx scripts/build-cbi-icons.mjs",
-    "test": "node --import tsx --test server/routes/__tests__/*.test.ts server/services/__tests__/*.test.ts src/utils/__tests__/*.test.ts"
+    "test": "node --import tsx --test server/routes/__tests__/*.test.ts server/services/__tests__/*.test.ts src/stores/__tests__/*.test.ts src/utils/__tests__/*.test.ts"
   },
   "dependencies": {
     "cors": "^2.8.5",
