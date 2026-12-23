@@ -25,6 +25,7 @@ import {
 } from '../services/wifiBandUtils.js';
 
 import { AuxBackoff } from '../services/auxBackoff.js';
+import { SharedLoad } from '../services/sharedLoad.js';
 
 const router = Router();
 const logos = new LogoStore(dirname(config.freebox.tokenFile));
@@ -46,6 +47,8 @@ router.put('/logos', asyncHandler(async (req, res) => {
 
 const WIFI_APS_CACHE_MS = 60 * 1000;
 const GATEWAY_INFO_CACHE_MS = 5 * 60 * 1000;
+// Below the 3 s polling of the network page: each poll of a single tab gets fresh data
+const DEVICES_SHARE_MS = 2_500;
 const repeaterApiBackoff = new AuxBackoff();
 const repeaterHostsBackoff = new AuxBackoff();
 const switchApiBackoff = new AuxBackoff();
@@ -70,8 +73,13 @@ router.get('/interfaces', asyncHandler(async (_req, res) => {
   res.json(result);
 }));
 
-// GET /api/lan/devices - Get all devices on all interfaces
-router.get('/devices', asyncHandler(async (_req, res) => {
+interface DevicesResponse {
+  success: boolean;
+  result?: unknown;
+}
+
+// All devices on all interfaces, with their topology, Wi-Fi band and rates
+async function loadDevices(): Promise<DevicesResponse> {
   const now = Date.now();
   const shouldFetchRepeaters = repeaterApiBackoff.canTry(now);
   const shouldFetchSwitch = switchApiBackoff.canTry(now);
@@ -112,8 +120,7 @@ router.get('/devices', asyncHandler(async (_req, res) => {
   }
 
   if (!interfaces.success || !Array.isArray(interfaces.result)) {
-    res.json(interfaces);
-    return;
+    return interfaces;
   }
 
   let apiRepeaters: FreeboxRepeater[] = [];
@@ -406,11 +413,17 @@ router.get('/devices', asyncHandler(async (_req, res) => {
   });
 
   deviceKeys = new Set(hostsWithRates.map(host => logoKey({ id: host.id, mac: host.l2ident?.id })));
-  res.json({
-    success: true,
-    logos: logos.preferences,
-    result: hostsWithRates
-  });
+  return { success: true, result: hostsWithRates };
+}
+
+// Each open tab polls the devices on its own: one round of Freebox calls serves them all
+const sharedDevices = new SharedLoad(loadDevices, DEVICES_SHARE_MS, response => response.success);
+
+// GET /api/lan/devices - Get all devices on all interfaces
+router.get('/devices', asyncHandler(async (_req, res) => {
+  const response = await sharedDevices.get(`${freeboxApi.getBaseUrl()} ${freeboxApi.getSessionToken()}`);
+  // The logos are read now, not shared: one may have just been saved
+  res.json(response.success ? { ...response, logos: logos.preferences } : response);
 }));
 
 // GET /api/lan/devices/:interface - Get devices on specific interface
