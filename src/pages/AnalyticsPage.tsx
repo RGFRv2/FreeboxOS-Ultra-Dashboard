@@ -14,7 +14,8 @@ import {
   Server,
   ChevronLeft,
   BarChart2,
-  AlertTriangle
+  AlertTriangle,
+  ExternalLink
 } from 'lucide-react';
 import {
   AreaChart,
@@ -33,6 +34,7 @@ import {
   Pie,
   Cell
 } from 'recharts';
+import { useAuthStore } from '../stores/authStore';
 import { useConnectionStore } from '../stores/connectionStore';
 import { useSystemStore } from '../stores/systemStore';
 import { useWifiStore } from '../stores/wifiStore';
@@ -46,6 +48,7 @@ import { Tooltip as UiTooltip } from '../components/ui/Tooltip';
 import { formatSpeed, formatBitrate } from '../utils/constants';
 import { DEVICE_TYPE_LABELS } from '../utils/deviceTypes';
 import { buildWifiBandSummary } from '../utils/wifiBands';
+import { getFreeboxSettingsUrl } from '../utils/permissions';
 import type { SystemSensor, SystemFan } from '../types/api';
 
 type TimeRange = '1h' | '6h' | '24h' | '7d';
@@ -67,6 +70,7 @@ interface AnalyticsPageProps {
 
 export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({ onBack }) => {
   const { status, history, extendedHistory, temperatureHistory, rrdPermissionDenied, fetchExtendedHistory, fetchTemperatureHistory } = useConnectionStore();
+  const { freeboxUrl } = useAuthStore();
   const { info, temperatureHistory: systemTempHistory } = useSystemStore();
   const { networks, devicesByBand, totalDevices: wifiTotalDevices, fetchWifiStatus } = useWifiStore();
   const { devices, fetchDevices } = useLanStore();
@@ -436,6 +440,15 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({ onBack }) => {
                 <p className="text-gray-500 text-xs mt-2">
                   Allez dans Freebox OS → Paramètres → Gestion des accès → Applications → Sélectionnez cette application et activez la permission.
                 </p>
+                <a
+                  href={getFreeboxSettingsUrl(freeboxUrl)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 mt-2 text-orange-300 hover:text-orange-200 text-sm underline"
+                >
+                  Ouvrir les paramètres Freebox
+                  <ExternalLink size={12} />
+                </a>
               </div>
             </div>
           )}
