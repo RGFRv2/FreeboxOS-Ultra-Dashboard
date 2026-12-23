@@ -1,10 +1,11 @@
 import React, { useMemo } from 'react';
-import { Power, WifiOff, Unplug, AlertTriangle } from 'lucide-react';
+import { Power, WifiOff, Unplug, AlertTriangle, MonitorOff } from 'lucide-react';
 import { useOutageHistory } from '../../hooks/useOutageHistory';
 import {
   formatOutageDuration,
   outageDurationMs,
   outageEnd,
+  rebootDownFrom,
   summarizeOutages,
   type OutageEvent
 } from '../../utils/outageSummary';
@@ -25,14 +26,16 @@ const span = (e: { from: number; to: number; endUnknown?: true }) =>
     ? `${formatDateTime(e.from)} → au moins ${formatTime(e.to)} (relevé interrompu, fin inconnue)`
     : `${formatDateTime(e.from)} → ${formatTime(e.to)}`;
 
-function describe(e: OutageEvent): { icon: React.ElementType; color: string; title: string; detail: string } {
+function describe(e: OutageEvent, events: OutageEvent[]): { icon: React.ElementType; color: string; title: string; detail: string } {
   switch (e.kind) {
     case 'box_reboot':
       return {
         icon: Power,
         color: 'text-orange-400',
         title: 'Redémarrage de la box',
-        detail: e.lastSeenAt !== null
+        detail: e.lastSeenAt !== null && rebootDownFrom(e, events) === null
+          ? `Démarrée le ${formatDateTime(e.bootAt)}, dashboard éteint : durée de la coupure inconnue`
+          : e.lastSeenAt !== null
           ? `${new Date(e.lastSeenAt).toLocaleDateString('fr-FR')} · dernier contact ${formatTimeSec(e.lastSeenAt)} · démarrée à ${formatTimeSec(e.bootAt)} · de retour à ${formatTimeSec(e.at)}`
           : `Démarrée le ${formatDateTime(e.bootAt)} · de retour à ${formatTimeSec(e.at)}`
       };
@@ -49,6 +52,13 @@ function describe(e: OutageEvent): { icon: React.ElementType; color: string; tit
         color: 'text-red-400',
         title: 'Coupure internet',
         detail: span(e)
+      };
+    case 'unwatched':
+      return {
+        icon: MonitorOff,
+        color: 'text-gray-500',
+        title: 'Dashboard éteint ou déconnecté',
+        detail: `${formatDateTime(e.from)} → ${formatDateTime(e.to)} · pas une coupure de la box`
       };
   }
 }
@@ -115,8 +125,8 @@ export const OutageHistory: React.FC = () => {
       {data && data.events.length > 0 && (
         <ul className="divide-y divide-gray-800">
           {data.events.slice(0, MAX_ROWS).map((e) => {
-            const { icon: Icon, color, title, detail } = describe(e);
-            const duration = outageDurationMs(e);
+            const { icon: Icon, color, title, detail } = describe(e, data.events);
+            const duration = outageDurationMs(e, data.events);
             return (
               <li key={`${e.kind}-${outageEnd(e)}`} className="flex items-center gap-3 py-2">
                 <Icon size={18} className={`shrink-0 ${color}`} />
@@ -129,7 +139,7 @@ export const OutageHistory: React.FC = () => {
                     className="text-sm font-mono text-gray-300 whitespace-nowrap"
                     title={e.kind === 'box_reboot' ? 'Au plus : du dernier contact au retour de la box' : undefined}
                   >
-                    {e.kind === 'box_reboot' ? '≤ ' : e.endUnknown ? '≥ ' : ''}{formatOutageDuration(duration)}
+                    {e.kind === 'box_reboot' ? '≤ ' : e.kind !== 'unwatched' && e.endUnknown ? '≥ ' : ''}{formatOutageDuration(duration)}
                   </span>
                 )}
               </li>

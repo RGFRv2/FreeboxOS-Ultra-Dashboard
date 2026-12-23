@@ -413,10 +413,11 @@ Au premier lancement, vous devrez autoriser l'application sur la Freebox :
 
 ### Historique des coupures et disponibilite
 - **Releve cote serveur** - Le serveur interroge la box toutes les minutes (toutes les 10 s quand elle ne repond plus), meme sans navigateur ouvert
-- **Trois types d'evenements** - Redemarrage de la box (detecte par son uptime), box injoignable depuis le dashboard (3 echecs de suite), coupure internet (lien WAN pas `up`)
+- **Trois types de coupures** - Redemarrage de la box (detecte par son uptime), box injoignable depuis le dashboard (3 echecs de suite), coupure internet (lien WAN pas `up`)
+- **Dashboard eteint** - Un arret du dashboard de plus de 5 minutes est note a part et ne compte pas comme une coupure
 - **Conservation** - 500 evenements et 400 jours au plus, dans le volume de donnees. Route `GET /api/connection/outages`
 - **Pause** - Une deconnexion explicite de la Freebox arrete le releve jusqu'a la connexion suivante
-- **Grille de l'accueil** - La disponibilite de chaque jour est calculee sur la partie du jour couverte par le releve. Les jours anterieurs au releve, connus seulement par l'uptime de la box, apparaissent en vert pale
+- **Grille de l'accueil** - La disponibilite est calculee seulement sur le temps couvert par le releve. Les jours sans releve (avant son debut, ou dashboard eteint) apparaissent en vert pale quand l'uptime de la box prouve qu'elle etait allumee, en gris sinon
 
 ![Analytique - Historique des coupures](img-capture/19.png)
 
