@@ -24,23 +24,7 @@ router.get('/dhcp/leases', asyncHandler(async (_req, res) => {
   res.json(result);
 }));
 
-// GET /api/settings/dhcp/static - Get static leases
-router.get('/dhcp/static', asyncHandler(async (_req, res) => {
-  const result = await freeboxApi.getDhcpStaticLeases();
-  res.json(result);
-}));
-
-// POST /api/settings/dhcp/static - Create static lease
-router.post('/dhcp/static', asyncHandler(async (req, res) => {
-  const result = await freeboxApi.createDhcpStaticLease(req.body);
-  res.json(result);
-}));
-
-// DELETE /api/settings/dhcp/static/:id - Delete static lease
-router.delete('/dhcp/static/:id', asyncHandler(async (req, res) => {
-  const result = await freeboxApi.deleteDhcpStaticLease(req.params.id);
-  res.json(result);
-}));
+// Static leases are served by /api/dhcp/static-leases (server/routes/dhcp.ts).
 
 // ===== FTP =====
 
