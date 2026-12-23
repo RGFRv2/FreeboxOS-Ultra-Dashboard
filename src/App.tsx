@@ -54,7 +54,7 @@ const App: React.FC = () => {
   const { networks: wifiNetworks, isLoading: wifiLoading, fetchWifiStatus, toggleBss } = useWifiStore();
   const { devices, fetchDevices } = useLanStore();
   const { tasks: downloads, fetchDownloads } = useDownloadsStore();
-  const { vms, isLoading: vmLoading, error: vmError, fetchVms, startVm, stopVm } = useVmStore();
+  const { vms, isLoading: vmLoading, isUnavailable: vmUnavailable, fetchVms, startVm, stopVm } = useVmStore();
   const { logs: historyLogs, isLoading: historyLoading, fetchHistory } = useHistoryStore();
 
   // Capabilities store for model-specific features
@@ -481,7 +481,7 @@ const App: React.FC = () => {
           {/* Column 3 - VMs & Fichiers */}
           <div className="flex flex-col gap-6">
             {/* Hidden when the box has no VM support or the VM API fails */}
-            {supportsVm() && !vmError && (
+            {supportsVm() && !vmUnavailable && (
             <Card
               title={hasLimitedVmSupport() ? `VMs (max ${getMaxVms()})` : "VMs"}
               actions={hasDisk ? <ActionButton label="Créer" icon={Plus} onClick={() => setIsCreateVmModalOpen(true)} /> : undefined}

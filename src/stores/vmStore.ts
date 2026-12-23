@@ -31,6 +31,9 @@ interface VmState {
   systemInfo: VmSystemInfo | null;
   isLoading: boolean;
   hasInitialized: boolean;
+  // The last VM list request failed. Kept apart from `error`, which failed
+  // actions (start, create...) also set and which outlives a later success.
+  isUnavailable: boolean;
   error: string | null;
 
   // Actions
@@ -48,6 +51,7 @@ export const useVmStore = create<VmState>((set, get) => ({
   systemInfo: null,
   isLoading: false,
   hasInitialized: false,
+  isUnavailable: false,
   error: null,
 
   fetchVms: async () => {
@@ -77,12 +81,12 @@ export const useVmStore = create<VmState>((set, get) => ({
           diskTotal: vm.disk_size ? vm.disk_size / (1024 * 1024 * 1024) : 0 // disk_size is in bytes, convert to GB
         }));
 
-        set({ vms, isLoading: false, hasInitialized: true });
+        set({ vms, isLoading: false, hasInitialized: true, isUnavailable: false });
       } else {
-        set({ isLoading: false, hasInitialized: true, error: response.error?.message });
+        set({ isLoading: false, hasInitialized: true, isUnavailable: true, error: response.error?.message });
       }
     } catch {
-      set({ isLoading: false, hasInitialized: true, error: 'Failed to fetch VMs' });
+      set({ isLoading: false, hasInitialized: true, isUnavailable: true, error: 'Failed to fetch VMs' });
     }
   },
 
