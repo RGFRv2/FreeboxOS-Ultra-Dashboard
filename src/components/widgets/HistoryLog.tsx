@@ -77,11 +77,8 @@ export const HistoryLog: React.FC<HistoryLogProps> = ({ logs }) => (
         <div className="flex justify-between items-start">
           <div className="flex items-center gap-2 text-xs">
             <span className="text-gray-500">{getLogIcon(log.type, log.icon)}</span>
-            <span className="font-medium">
-              <span className="text-blue-400">Admin</span>
-              <span className="text-gray-300 group-hover:text-white transition-colors ml-1">
-                {log.message}
-              </span>
+            <span className="font-medium text-gray-300 group-hover:text-white transition-colors">
+              {log.message}
             </span>
           </div>
           <span className="text-xs text-gray-600 whitespace-nowrap ml-2">
