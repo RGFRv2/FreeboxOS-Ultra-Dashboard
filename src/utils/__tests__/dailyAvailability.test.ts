@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { computeDailyAvailability, describeOutages } from '../dailyAvailability.js';
+import { computeDailyAvailability, describeDay, describeOutages } from '../dailyAvailability.js';
 import type { OutageHistory } from '../outageSummary.js';
 
 const MIN = 60_000;
@@ -90,6 +90,77 @@ describe('computeDailyAvailability', () => {
     );
     assert.equal(day(s, '2026-12-15').boxOnly, true);
     assert.equal(day(s, '2026-12-15').coveredMs, 7 * HOUR);
+  });
+});
+
+describe('periods with the dashboard off', () => {
+  const NOON20 = at(20, 12);
+  // Readings from the 10th, dashboard off from the 14th at 06:00 to the 20th at 11:00
+  const off = { kind: 'unwatched', from: at(14, 6), to: at(20, 11) } as const;
+  const base = { monitoringSince: at(10), boxOnSince: at(8), lastOkAt: NOON20 };
+
+  it('does not count a restart found when the dashboard comes back as days of outage', () => {
+    const s = computeDailyAvailability(
+      history({
+        ...base,
+        bootAt: at(17, 19),
+        events: [{ kind: 'box_reboot', lastSeenAt: at(14, 6), bootAt: at(17, 19), at: at(20, 11) }, off]
+      }),
+      NOON20
+    );
+    assert.equal(s.availability, 100);
+    assert.equal(s.outages, 0);
+    assert.equal(s.downMs, 0);
+    assert.equal(s.daysWithData, 6); // 10 to 14, and 20
+
+    // Unknown between the last contact and the boot, then known from the uptime
+    assert.equal(day(s, '2026-12-15').status, 'unknown');
+    assert.match(describeDay(day(s, '2026-12-15')), /: état de la box inconnu · dashboard éteint$/);
+    assert.equal(day(s, '2026-12-17').status, 'partial');
+    assert.equal(day(s, '2026-12-17').reboots, 1);
+    assert.match(describeDay(day(s, '2026-12-17')), /: box allumée au moins 5 h 00 · 1 redémarrage · dashboard éteint$/);
+    assert.equal(day(s, '2026-12-18').status, 'up');
+    assert.equal(day(s, '2026-12-18').boxOnly, true);
+    assert.equal(day(s, '2026-12-18').availability, null);
+    assert.match(describeDay(day(s, '2026-12-18')), /: box allumée · dashboard éteint$/);
+    assert.equal(day(s, '2026-12-20').reboots, 0);
+  });
+
+  it('shows the box on, not 100 % available, when it never restarted', () => {
+    const s = computeDailyAvailability(history({ ...base, bootAt: at(8), events: [off] }), NOON20);
+    for (const d of ['2026-12-15', '2026-12-17', '2026-12-19']) {
+      assert.equal(day(s, d).boxOnly, true);
+      assert.equal(day(s, d).availability, null);
+    }
+    assert.equal(s.availability, 100);
+  });
+
+  it('claims nothing while the box has not answered since the dashboard came back', () => {
+    const s = computeDailyAvailability(history({ ...base, bootAt: at(8), lastOkAt: at(14, 6), events: [off] }), NOON20);
+    assert.equal(day(s, '2026-12-17').status, 'unknown');
+  });
+
+  it('still counts the outage watched after the dashboard came back', () => {
+    const s = computeDailyAvailability(
+      history({
+        ...base,
+        bootAt: at(20, 11, 29),
+        events: [{ kind: 'box_reboot', lastSeenAt: at(14, 6), bootAt: at(20, 11, 29), at: at(20, 11, 30) }, off]
+      }),
+      NOON20
+    );
+    assert.equal(s.downMs, 30 * MIN);
+    assert.equal(day(s, '2026-12-20').downMs, 30 * MIN);
+  });
+
+  it('keeps a day watched most of the time green, and says the dashboard was off', () => {
+    const s = computeDailyAvailability(
+      history({ ...base, bootAt: at(8), events: [{ kind: 'unwatched', from: at(15, 9), to: at(15, 9, 20) }] }),
+      NOON20
+    );
+    assert.equal(day(s, '2026-12-15').status, 'up');
+    assert.equal(day(s, '2026-12-15').boxOnly, false);
+    assert.match(describeDay(day(s, '2026-12-15')), /: 100% disponible · dashboard éteint 20 min$/);
   });
 });
 

@@ -2,7 +2,8 @@
 export type OutageEvent =
   | { kind: 'box_reboot'; at: number; bootAt: number; lastSeenAt: number | null }
   | { kind: 'box_unreachable'; from: number; to: number; endUnknown?: true }
-  | { kind: 'wan_down'; from: number; to: number; endUnknown?: true };
+  | { kind: 'wan_down'; from: number; to: number; endUnknown?: true }
+  | { kind: 'unwatched'; from: number; to: number };
 
 export interface OutageHistory {
   monitoringSince: number;
@@ -31,13 +32,28 @@ export function outageEnd(e: OutageEvent): number {
 }
 
 /**
+ * When the outage of a restart began, as far as the dashboard saw it: the last
+ * contact, or the end of a later period without readings. Null when it came
+ * back on before the dashboard did: how long it was down is unknown.
+ */
+export function rebootDownFrom(e: OutageEvent & { kind: 'box_reboot' }, events: OutageEvent[]): number | null {
+  if (e.lastSeenAt === null) return null;
+  let from = e.lastSeenAt;
+  for (const u of events) {
+    if (u.kind === 'unwatched' && u.to > from && u.to <= e.at) from = u.to;
+  }
+  return from < e.at ? from : null;
+}
+
+/**
  * How long the event kept the box or the internet away. For a restart it is
  * the time from the last contact to the first answer after it: an upper
  * bound, since the box went down some time after that last contact.
  */
-export function outageDurationMs(e: OutageEvent): number | null {
+export function outageDurationMs(e: OutageEvent, events: OutageEvent[] = []): number | null {
   if (e.kind === 'box_reboot') {
-    return e.lastSeenAt !== null && e.at > e.lastSeenAt ? e.at - e.lastSeenAt : null;
+    const from = rebootDownFrom(e, events);
+    return from !== null ? e.at - from : null;
   }
   return Math.max(0, e.to - e.from);
 }
@@ -49,7 +65,7 @@ export function summarizeOutages(events: OutageEvent[], now: number, days = 30):
     if (outageEnd(e) < since) continue;
     if (e.kind === 'box_reboot') summary.reboots++;
     else if (e.kind === 'box_unreachable') summary.unreachable++;
-    else {
+    else if (e.kind === 'wan_down') {
       summary.wanOutages++;
       summary.wanDownMs += Math.max(0, e.to - Math.max(e.from, since));
     }

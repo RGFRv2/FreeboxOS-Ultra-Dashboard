@@ -127,7 +127,10 @@ describe('observeOutageSample', () => {
     // Internet down when the dashboard stopped; back a day later
     const { state } = run([ok(T0, boot, true), ok(T0 + MIN, boot, false)]);
     const { events } = run([ok(T0 + 24 * 60 * MIN, boot, true)], restarted(state));
-    assert.deepEqual(events, [{ kind: 'wan_down', from: T0 + MIN, to: T0 + MIN, endUnknown: true }]);
+    assert.deepEqual(events, [
+      { kind: 'wan_down', from: T0 + MIN, to: T0 + MIN, endUnknown: true },
+      { kind: 'unwatched', from: T0 + MIN, to: T0 + 24 * 60 * MIN }
+    ]);
   });
 
   it('does not backdate an unreachable period to before a monitoring gap', () => {
@@ -136,9 +139,46 @@ describe('observeOutageSample', () => {
     const { events } = run([down(later), down(later + MIN), down(later + 2 * MIN), ok(later + 3 * MIN, boot)], state);
     assert.deepEqual(events, [
       { kind: 'box_unreachable', from: T0, to: T0 + 3 * MIN, endUnknown: true },
+      { kind: 'unwatched', from: T0 + 3 * MIN, to: later },
       // The second run starts at its first failure, not at the contact before the gap
       { kind: 'box_unreachable', from: later, to: later + 3 * MIN }
     ]);
+  });
+});
+
+describe('dashboard off', () => {
+  const boot = T0 - 5 * 24 * 3600_000;
+
+  it('records the time without readings, apart from the restart found on return', () => {
+    const { state } = run([ok(T0, boot)]);
+    const back = T0 + 3 * 24 * 60 * MIN;
+    const boot2 = T0 + 24 * 60 * MIN;
+    assert.deepEqual(run([ok(back, boot2)], restarted(state)).events, [
+      { kind: 'unwatched', from: T0, to: back },
+      { kind: 'box_reboot', at: back, bootAt: boot2, lastSeenAt: T0 }
+    ]);
+    assert.deepEqual(run([ok(back, boot)], restarted(state)).events, [{ kind: 'unwatched', from: T0, to: back }]);
+  });
+
+  it('records the time a suspended host slept: the box uptime moved on, not the monotonic clock', () => {
+    const { state } = run([ok(T0, boot)]);
+    const woke = T0 + 60 * MIN;
+    const sample: OutageSample = { ...ok(woke, boot), mono: MIN };
+    assert.deepEqual(run([sample], state).events, [{ kind: 'unwatched', from: T0, to: woke }]);
+  });
+
+  it('ignores a short stop, such as an update of the dashboard', () => {
+    const { state } = run([ok(T0, boot)]);
+    assert.deepEqual(run([ok(T0 + 4 * MIN, boot)], restarted(state)).events, []);
+  });
+
+  it('adds the missing period to restarts stored by older versions, once', () => {
+    const late = { kind: 'box_reboot', at: T0, bootAt: T0 - 60 * MIN, lastSeenAt: T0 - 600 * MIN } as const;
+    const seen = { kind: 'box_reboot', at: T0 - 900 * MIN, bootAt: T0 - 901 * MIN, lastSeenAt: T0 - 903 * MIN } as const;
+    const h = parseOutageHistory(JSON.stringify({ monitoringSince: T0 - 1000 * MIN, events: [seen, late] }), T0);
+    const expected = [seen, { kind: 'unwatched', from: T0 - 600 * MIN, to: T0 }, late];
+    assert.deepEqual(h.events, expected);
+    assert.deepEqual(parseOutageHistory(JSON.stringify(h), T0).events, expected);
   });
 });
 

@@ -18,7 +18,9 @@ export type OutageEvent =
   /** The dashboard could not reach the box, without a restart in between. */
   | { kind: 'box_unreachable'; from: number; to: number; endUnknown?: true }
   /** The box was reachable but its internet link was not up. */
-  | { kind: 'wan_down'; from: number; to: number; endUnknown?: true };
+  | { kind: 'wan_down'; from: number; to: number; endUnknown?: true }
+  /** No sample at all: the dashboard was off, or logged out of the Freebox. */
+  | { kind: 'unwatched'; from: number; to: number };
 
 export interface TrackerState {
   lastOkAt: number | null;
@@ -64,6 +66,20 @@ export const UNREACHABLE_MIN_FAILURES = 3;
 /** Longer without any sample: the dashboard was not watching */
 export const MAX_SAMPLE_GAP_MS = 5 * 60_000;
 
+/**
+ * The wall clock was corrected while the dashboard ran: the box uptime and the
+ * monotonic clock agree that little time went by. After a suspended host the
+ * uptime alone moves on, so that remains a gap.
+ */
+function isClockCorrection(state: TrackerState, sample: OutageSample): boolean {
+  if (!sample.reachable || sample.uptimeSec === null || state.lastMono === null || state.lastUptimeSec === null) {
+    return false;
+  }
+  const elapsedSec = (sample.mono - state.lastMono) / 1000;
+  return elapsedSec * 1000 <= MAX_SAMPLE_GAP_MS
+    && sample.uptimeSec - state.lastUptimeSec <= elapsedSec + UPTIME_TOLERANCE_SEC;
+}
+
 export function observeOutageSample(
   prev: TrackerState,
   sample: OutageSample
@@ -82,6 +98,9 @@ export function observeOutageSample(
     }
     if (state.wanDownSince !== null) {
       events.push({ kind: 'wan_down', from: state.wanDownSince, to: state.lastSampleAt, endUnknown: true });
+    }
+    if (!isClockCorrection(state, sample)) {
+      events.push({ kind: 'unwatched', from: state.lastSampleAt, to: now });
     }
     state = { ...state, failures: 0, downSince: null, wanDownSince: null };
   }
@@ -149,6 +168,8 @@ export interface OutageHistoryFile {
   /** Boot of the box seen by the first samples, when it predates them: the box
    *  was on from then, which later restarts would otherwise hide */
   boxOnSince?: number;
+  /** Set once monitoring gaps are stored as `unwatched` events */
+  gapsRecorded?: true;
   events: OutageEvent[];
 }
 
@@ -178,6 +199,10 @@ function toEvent(v: unknown): OutageEvent | null {
       return num('at') && num('bootAt') && isFiniteOrNull(e.lastSeenAt)
         ? { kind: 'box_reboot', at: e.at as number, bootAt: e.bootAt as number, lastSeenAt: e.lastSeenAt as number | null }
         : null;
+    case 'unwatched':
+      return num('from') && num('to')
+        ? { kind: 'unwatched', from: e.from as number, to: e.to as number }
+        : null;
     case 'box_unreachable':
     case 'wan_down':
       return num('from') && num('to')
@@ -193,12 +218,26 @@ function toEvent(v: unknown): OutageEvent | null {
   }
 }
 
+/**
+ * Histories written before gaps were recorded: a restart first seen long after
+ * the boot was found when the dashboard came back, so nobody was watching
+ * since the last contact.
+ */
+function addMissingGaps(events: OutageEvent[]): OutageEvent[] {
+  return events.flatMap((e): OutageEvent[] =>
+    e.kind === 'box_reboot' && e.lastSeenAt !== null && e.at - e.bootAt > MAX_SAMPLE_GAP_MS
+      ? [{ kind: 'unwatched', from: e.lastSeenAt, to: e.at }, e]
+      : [e]
+  );
+}
+
 /** Parses the stored events, dropping anything malformed */
 export function parseOutageHistory(raw: string, now: number): OutageHistoryFile {
   const d = parseJsonObject(raw) ?? {};
-  const events = Array.isArray(d.events)
+  const stored = Array.isArray(d.events)
     ? d.events.map(toEvent).filter((e): e is OutageEvent => e !== null)
     : [];
+  const events = d.gapsRecorded === true ? stored : addMissingGaps(stored);
   const monitoringSince = typeof d.monitoringSince === 'number' && Number.isFinite(d.monitoringSince)
     ? d.monitoringSince
     : now;
@@ -209,6 +248,7 @@ export function parseOutageHistory(raw: string, now: number): OutageHistoryFile 
     version: 1,
     monitoringSince,
     ...(boxOnSince !== undefined ? { boxOnSince } : {}),
+    gapsRecorded: true,
     events: pruneEvents(events, now)
   };
 }

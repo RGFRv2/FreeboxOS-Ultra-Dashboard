@@ -17,6 +17,7 @@ describe('outage summary', () => {
       { kind: 'wan_down', from: NOW - 10 * MIN, to: NOW - 4 * MIN },
       { kind: 'box_reboot', at: NOW - DAY, bootAt: NOW - DAY - 2 * MIN, lastSeenAt: NOW - DAY - 20 * MIN },
       { kind: 'box_unreachable', from: NOW - 2 * DAY, to: NOW - 2 * DAY + 3 * MIN },
+      { kind: 'unwatched', from: NOW - 5 * DAY, to: NOW - 4 * DAY },
       { kind: 'wan_down', from: NOW - 30 * DAY - 10 * MIN, to: NOW - 30 * DAY + 5 * MIN },
       { kind: 'box_reboot', at: NOW - 40 * DAY, bootAt: NOW - 40 * DAY, lastSeenAt: null }
     ];
@@ -35,6 +36,14 @@ describe('outage summary', () => {
     );
     assert.equal(outageDurationMs({ kind: 'box_reboot', at: NOW, bootAt: NOW - 5 * MIN, lastSeenAt: null }), null);
     assert.equal(outageDurationMs({ kind: 'wan_down', from: NOW - 3 * MIN, to: NOW }), 3 * MIN);
+  });
+
+  it('gives no duration to a restart that happened while the dashboard was off', () => {
+    const reboot: OutageEvent = { kind: 'box_reboot', at: NOW, bootAt: NOW - DAY, lastSeenAt: NOW - 3 * DAY };
+    const off: OutageEvent = { kind: 'unwatched', from: NOW - 3 * DAY, to: NOW };
+    assert.equal(outageDurationMs(reboot, [reboot, off]), null);
+    // The dashboard came back 10 min before the box
+    assert.equal(outageDurationMs(reboot, [reboot, { ...off, to: NOW - 10 * MIN }]), 10 * MIN);
   });
 
   it('formats durations for French readers', () => {

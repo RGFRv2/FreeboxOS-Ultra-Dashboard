@@ -120,11 +120,17 @@ export const UptimeGrid: React.FC<UptimeGridProps> = ({
       </div>
 
       {/* Legend */}
-      <div className="flex items-center justify-center gap-4 text-[10px] text-gray-500 mt-1">
+      <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[10px] text-gray-500 mt-1">
         <div className="flex items-center gap-1">
           <div className="w-3 h-3 rounded bg-emerald-500/80" />
           <span>OK</span>
         </div>
+        {summary?.days.some((d) => d.boxOnly && d.status === 'up') && (
+          <div className="flex items-center gap-1">
+            <div className="w-3 h-3 rounded bg-emerald-500/40" />
+            <span>Box allumée, non surveillée</span>
+          </div>
+        )}
         <div className="flex items-center gap-1">
           <div className="w-3 h-3 rounded bg-orange-500/80" />
           <span>Incident</span>
