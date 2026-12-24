@@ -1,5 +1,6 @@
 import { pinchZoom } from '../utils/pinchZoom';
 import { DevicesList } from '../components/widgets/DevicesList';
+import { PortRates } from '../components/widgets/PortRates';
 import { wifiSignal } from '../utils/wifiSignal';
 import { repeaterLink, useDeviceModal } from '../components/modals/DeviceModal';
 import React, { useEffect, useRef, useMemo, useState, useCallback } from 'react';
@@ -24,9 +25,10 @@ import { useConnectionStore } from '../stores/connectionStore';
 import { useCapabilitiesStore } from '../stores/capabilitiesStore';
 import { usePolling } from '../hooks/usePolling';
 import { formatSpeed } from '../utils/constants';
-import { addRates, formatRate, maxRate, type Rate } from '../utils/deviceRates';
+import { addRates, formatRate, maxRate, missingRateReason, type Rate } from '../utils/deviceRates';
 import {
   computeNetworkLayout,
+  fitNetworkView,
   getNetworkColumnLimit,
   CARD_WIDTH,
   CARD_HEIGHT,
@@ -223,6 +225,8 @@ const DeviceNode: React.FC<{
   parentName?: string;
   rateDown: Rate;
   rateUp: Rate;
+  missingRate: string | null;
+  portName?: string;
   isHighlighted: boolean;
   isDimmed: boolean;
   isSelected: boolean;
@@ -234,6 +238,8 @@ const DeviceNode: React.FC<{
   parentName,
   rateDown,
   rateUp,
+  missingRate,
+  portName,
   isHighlighted,
   isDimmed,
   isSelected,
@@ -259,6 +265,7 @@ const DeviceNode: React.FC<{
     parentName ? `Connecté via ${parentName}` : undefined,
     bandLabel ? `Bande ${bandLabel}` : undefined,
     device.connection === 'wifi' ? wifiLabel : undefined,
+    missingRate,
   ]
     .filter(Boolean)
     .join(' • ');
@@ -350,28 +357,34 @@ const DeviceNode: React.FC<{
               {bandLabel}
             </span>
           )}
-          <span
-            className={`whitespace-nowrap tabular-nums ${
-              rawDown > 0
-                ? 'text-blue-400 font-medium'
-                : device.active
-                  ? 'text-gray-500'
-                  : 'text-gray-600'
-            }`}
-          >
-            ↓ {formatRate(rawDown)}
-          </span>
-          <span
-            className={`whitespace-nowrap tabular-nums ${
-              rawUp > 0
-                ? 'text-emerald-400 font-medium'
-                : device.active
-                  ? 'text-gray-500'
-                  : 'text-gray-600'
-            }`}
-          >
-            ↑ {formatRate(rawUp)}
-          </span>
+          {rawDown === null && rawUp === null && portName ? (
+            <span className="truncate text-gray-400">{portName}</span>
+          ) : (
+            <>
+              <span
+                className={`whitespace-nowrap tabular-nums ${
+                  rawDown > 0
+                    ? 'text-blue-400 font-medium'
+                    : device.active
+                      ? 'text-gray-500'
+                      : 'text-gray-600'
+                }`}
+              >
+                ↓ {formatRate(rawDown)}
+              </span>
+              <span
+                className={`whitespace-nowrap tabular-nums ${
+                  rawUp > 0
+                    ? 'text-emerald-400 font-medium'
+                    : device.active
+                      ? 'text-gray-500'
+                      : 'text-gray-600'
+                }`}
+              >
+                ↑ {formatRate(rawUp)}
+              </span>
+            </>
+          )}
         </div>
       </div>
     </foreignObject>
@@ -471,11 +484,12 @@ const IspNode: React.FC<{ x: number; y: number; dimmed?: boolean }> = ({ x, y, d
 
 // ──── Main page ────
 export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
-  const { devices, isRefreshing, fetchDevices } = useLanStore();
+  const { devices, ports, isRefreshing, fetchDevices } = useLanStore();
   const { status } = useConnectionStore();
   const { capabilities } = useCapabilitiesStore();
   const containerRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
+  const portsPanelRef = useRef<HTMLDivElement>(null);
   const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
   const [filter, setFilter] = useState<'all' | 'active'>('active');
 
@@ -576,21 +590,19 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
 
   // Fit topology graph into container viewport
   const fitToView = useCallback((targetW: number, targetH: number) => {
-    const cw = dimensions.width;
-    const ch = dimensions.height;
-    if (!cw || !ch || !targetW || !targetH) return;
-    const padding = 24;
-    const scaleX = (cw - padding * 2) / targetW;
-    const scaleY = (ch - padding * 2) / targetH;
-    const nextZoom = Math.min(1, Math.max(MIN_ZOOM, Math.min(scaleX, scaleY)));
-    const scaledW = targetW * nextZoom;
-    const scaledH = targetH * nextZoom;
+    if (!dimensions.width || !dimensions.height || !targetW || !targetH) return;
+    const canvas = containerRef.current?.getBoundingClientRect();
+    const panel = portsPanelRef.current?.getBoundingClientRect();
+    const { zoom: nextZoom, x, y } = fitNetworkView(
+      { width: targetW, height: targetH },
+      dimensions,
+      MIN_ZOOM,
+      // No width when the panel is hidden, on phones
+      canvas && panel?.width ? { right: panel.right - canvas.left, top: panel.top - canvas.top } : undefined
+    );
     setZoom(nextZoom);
-    setPan({
-      x: (cw - scaledW) / 2,
-      y: (ch - scaledH) / 2,
-    });
-  }, [dimensions.width, dimensions.height]);
+    setPan({ x, y });
+  }, [dimensions]);
 
   // Refit on resize, but keep manual pan and zoom during device polling.
   const previousDimensions = useRef(dimensions);
@@ -1082,6 +1094,11 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
 
       {mobileList && (
         <div className="px-3 py-4">
+          {ports.length > 0 && (
+            <div className="mb-4 rounded-xl border border-gray-800 bg-[#121212] p-3">
+              <PortRates ports={ports} />
+            </div>
+          )}
           {filterActive && mobileListDevices.length === 0 ? (
             <div className="bg-[#121212] border border-gray-800 rounded-xl p-6 text-center space-y-3">
               <p className="text-sm text-gray-400">
@@ -1277,6 +1294,8 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
                 parentName={parentName}
                 rateDown={rateDown}
                 rateUp={rateUp}
+                missingRate={missingRateReason({ rateDown, rateUp, switchPort: node.device.switchPort }, ports)}
+                portName={ports.find((p) => p.id === node.device.switchPort)?.name}
                 isHighlighted={isHighlighted}
                 isDimmed={isDimmed}
                 isSelected={selectedId === node.device.id}
@@ -1322,32 +1341,39 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
           </button>
         </div>
 
-        {/* Legend (bottom-left) */}
+        {/* Freebox ports and legend (bottom-left) */}
         <div
-          className="absolute bottom-4 left-4 bg-[#121212]/90 backdrop-blur-sm border border-gray-800 rounded-xl px-4 py-3 hidden md:flex items-center gap-5 text-[10px] z-20"
+          className="absolute bottom-4 left-4 hidden md:flex flex-col items-start gap-2 z-20 pointer-events-none [&>*]:pointer-events-auto"
           onMouseDown={(e) => e.stopPropagation()}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
         >
-          <div className="flex items-center gap-1.5">
-            <span className="w-5 h-0.5 bg-blue-500 rounded-full inline-block" />
-            <span className="text-gray-400">WiFi</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-5 h-0.5 bg-emerald-500 rounded-full inline-block" />
-            <span className="text-gray-400">Ethernet</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-5 h-0.5 bg-gray-600 rounded-full inline-block" />
-            <span className="text-gray-400">Hors-ligne</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-violet-500 inline-block" />
-            <span className="text-gray-400">Répéteur</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-blue-500 inline-block animate-pulse" />
-            <span className="text-gray-400">Flux actif</span>
+          {ports.length > 0 && (
+            <div ref={portsPanelRef} className="bg-[#121212]/90 backdrop-blur-sm border border-gray-800 rounded-xl px-4 py-3">
+              <PortRates ports={ports} />
+            </div>
+          )}
+          <div className="bg-[#121212]/90 backdrop-blur-sm border border-gray-800 rounded-xl px-4 py-3 flex items-center gap-5 text-[10px]">
+            <div className="flex items-center gap-1.5">
+              <span className="w-5 h-0.5 bg-blue-500 rounded-full inline-block" />
+              <span className="text-gray-400">WiFi</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="w-5 h-0.5 bg-emerald-500 rounded-full inline-block" />
+              <span className="text-gray-400">Ethernet</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="w-5 h-0.5 bg-gray-600 rounded-full inline-block" />
+              <span className="text-gray-400">Hors-ligne</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-violet-500 inline-block" />
+              <span className="text-gray-400">Répéteur</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-blue-500 inline-block animate-pulse" />
+              <span className="text-gray-400">Flux actif</span>
+            </div>
           </div>
         </div>
       </div>

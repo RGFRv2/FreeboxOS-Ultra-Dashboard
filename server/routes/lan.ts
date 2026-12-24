@@ -14,9 +14,10 @@ import {
 
 import {
   deviceRateTracker,
-  matchSwitchPortsToHosts,
+  isSwitchPortUp,
   type SwitchPortStatusLike,
   type SwitchPortStatsLike,
+  type SwitchPortSummary,
   type WifiStationRateLike
 } from '../services/deviceRateTracker.js';
 import {
@@ -76,9 +77,12 @@ router.get('/interfaces', asyncHandler(async (_req, res) => {
 interface DevicesResponse {
   success: boolean;
   result?: unknown;
+  ports?: SwitchPortSummary[];
 }
 
-// All devices on all interfaces, with their topology, Wi-Fi band and rates
+// All devices on all interfaces, with their topology, Wi-Fi band and rates, and
+// the total traffic of the switch ports in use: the box does not measure each
+// device of a port shared through a switch or a mesh
 async function loadDevices(): Promise<DevicesResponse> {
   const now = Date.now();
   const shouldFetchRepeaters = repeaterApiBackoff.canTry(now);
@@ -173,9 +177,11 @@ async function loadDevices(): Promise<DevicesResponse> {
     connectedRepeaters.length > 0 && repeaterHostsBackoff.canTry();
   const shouldFetchWifiStations =
     cachedWifiAps.length > 0 && wifiApiBackoff.canTry();
+  const portsInUse = switchPorts.filter(isSwitchPortUp);
+  const shouldFetchPortStats = portsInUse.length > 0 && switchStatsBackoff.canTry();
 
-  // Wave 2: LAN interface hosts + repeater hosts + Wi-Fi AP stations in parallel
-  const [lanSettled, repeaterSettled, wifiStationsSettled] = await Promise.all([
+  // Wave 2: LAN interface hosts + repeater hosts + Wi-Fi AP stations + switch port stats in parallel
+  const [lanSettled, repeaterSettled, wifiStationsSettled, portStatsSettled] = await Promise.all([
     Promise.allSettled(
       interfaces.result.map(async (iface: { name: string }) => ({
         ifaceName: iface.name,
@@ -195,6 +201,14 @@ async function loadDevices(): Promise<DevicesResponse> {
           cachedWifiAps.map(async (ap) => ({
             apBand: ap.band,
             response: await freeboxApi.getWifiApStations(ap.id)
+          }))
+        )
+      : Promise.resolve([]),
+    shouldFetchPortStats
+      ? Promise.allSettled(
+          portsInUse.map(async (port) => ({
+            portId: port.id,
+            response: await freeboxApi.getSwitchPortStats(port.id)
           }))
         )
       : Promise.resolve([])
@@ -354,6 +368,24 @@ async function loadDevices(): Promise<DevicesResponse> {
     else wifiApiBackoff.fail();
   }
 
+  // Collect switch port stats
+  const switchPortStatsById = new Map<number, SwitchPortStatsLike>();
+  if (shouldFetchPortStats) {
+    for (const item of portStatsSettled) {
+      if (
+        item.status === 'fulfilled' &&
+        item.value.response.success &&
+        item.value.response.result &&
+        typeof item.value.response.result === 'object'
+      ) {
+        switchPortStatsById.set(item.value.portId, item.value.response.result as SwitchPortStatsLike);
+      }
+    }
+
+    if (switchPortStatsById.size > 0) switchStatsBackoff.succeed();
+    else switchStatsBackoff.fail();
+  }
+
   const dedupedHosts = Array.from(byMac.values()) as RawLanHost[];
   const enrichedHosts = enrichHostsWithRepeaterTopology(
     dedupedHosts,
@@ -373,47 +405,19 @@ async function loadDevices(): Promise<DevicesResponse> {
     repeaterHosts: allRepeaterHosts
   });
 
-  // Wave 3: fetch per-port stats for unambiguous matched Ethernet / repeater-uplink switch ports
-  const matchedPorts = matchSwitchPortsToHosts(bandEnrichedHosts, switchPorts);
-  const switchPortStatsById = new Map<number, SwitchPortStatsLike>();
-  if (matchedPorts.size > 0 && switchStatsBackoff.canTry()) {
-    const portIds = Array.from(matchedPorts.keys());
-    const portStatsSettled = await Promise.allSettled(
-      portIds.map(async (portId) => ({
-        portId,
-        response: await freeboxApi.getSwitchPortStats(portId)
-      }))
-    );
-
-    let anyPortStatsSuccess = false;
-    for (const item of portStatsSettled) {
-      if (
-        item.status === 'fulfilled' &&
-        item.value.response.success &&
-        item.value.response.result &&
-        typeof item.value.response.result === 'object'
-      ) {
-        anyPortStatsSuccess = true;
-        switchPortStatsById.set(
-          item.value.portId,
-          item.value.response.result as SwitchPortStatsLike
-        );
-      }
-    }
-
-    if (anyPortStatsSuccess) switchStatsBackoff.succeed();
-    else switchStatsBackoff.fail();
-  }
-
-  const hostsWithRates = deviceRateTracker.enrichHosts(bandEnrichedHosts, {
+  const rateSources = {
     wifiStations,
     repeaterHosts: allRepeaterHosts,
     switchPorts,
     switchPortStatsById
-  });
+  };
+  // Same time for both: a device alone on its port shows the rates of that port
+  const ratesAt = Date.now();
+  const hostsWithRates = deviceRateTracker.enrichHosts(bandEnrichedHosts, rateSources, ratesAt);
+  const ports = deviceRateTracker.summarizePorts(bandEnrichedHosts, rateSources, ratesAt);
 
   deviceKeys = new Set(hostsWithRates.map(host => logoKey({ id: host.id, mac: host.l2ident?.id })));
-  return { success: true, result: hostsWithRates };
+  return { success: true, result: hostsWithRates, ports };
 }
 
 // Each open tab polls the devices on its own: one round of Freebox calls serves them all

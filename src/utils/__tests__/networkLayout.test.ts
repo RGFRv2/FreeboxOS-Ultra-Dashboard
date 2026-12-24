@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   computeNetworkLayout,
+  fitNetworkView,
   getNetworkColumnLimit,
   CARD_WIDTH,
   CARD_HEIGHT,
@@ -606,5 +607,41 @@ describe('computeNetworkLayout', () => {
     assert.equal(getNetworkColumnLimit(1920, 820), 6);
     assert.equal(getNetworkColumnLimit(2560, 1180), 8);
     assert.equal(getNetworkColumnLimit(3440, 1180), 8);
+  });
+
+  describe('view fitted next to the port panel', () => {
+    const devices = Array.from({ length: 15 }, (_, i) =>
+      makeDevice({ id: `eth-${i}`, name: `Ethernet-${i}`, connection: 'ethernet' })
+    );
+    const layoutFor = (view: { width: number; height: number }) =>
+      computeNetworkLayout(devices, 'active', getNetworkColumnLimit(view.width, view.height));
+
+    it('shows every card on the right of the panel and the Freebox above it in small windows', () => {
+      const cases = [
+        { view: { width: 1280, height: 457 }, panel: { right: 333, top: 234 } },
+        { view: { width: 1024, height: 592 }, panel: { right: 333, top: 369 } },
+        { view: { width: 768, height: 848 }, panel: { right: 333, top: 625 } },
+      ];
+      for (const { view, panel } of cases) {
+        const layout = layoutFor(view);
+        const { zoom, x, y } = fitNetworkView(layout, view, 0.25, panel);
+        for (const node of layout.nodes) {
+          assert.ok(x + (node.x - CARD_WIDTH / 2) * zoom > panel.right);
+          assert.ok(x + (node.x + CARD_WIDTH / 2) * zoom < view.width);
+          assert.ok(y + (node.y - CARD_HEIGHT / 2) * zoom > 0);
+          assert.ok(y + (node.y + CARD_HEIGHT / 2) * zoom < view.height);
+        }
+        // The Freebox is drawn down to 60 units under its center
+        assert.ok(y + (layout.hubPos.y + 60) * zoom < panel.top);
+      }
+    });
+
+    it('keeps the graph centered when the panel is out of the way', () => {
+      const view = { width: 1920, height: 904 };
+      const layout = layoutFor(view);
+      const centered = fitNetworkView(layout, view, 0.25);
+      assert.deepEqual(centered, { zoom: 1, x: (1920 - layout.width) / 2, y: (904 - layout.height) / 2 });
+      assert.deepEqual(fitNetworkView(layout, view, 0.25, { right: 333, top: 725 }), centered);
+    });
   });
 });

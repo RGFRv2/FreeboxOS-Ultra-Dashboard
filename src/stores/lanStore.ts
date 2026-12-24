@@ -4,11 +4,12 @@ import { API_ROUTES } from '../utils/constants';
 import { classifyDeviceType } from '../utils/deviceTypes';
 import { logoHints } from '../utils/logoInference';
 import { isSharedLogo, type LogoPreferences } from '../utils/deviceLogo';
-import type { ApiResponse, LanHost } from '../types/api';
+import type { ApiResponse, LanHost, LanPort } from '../types/api';
 import type { Device } from '../types';
 
 interface LanState {
   devices: Device[];
+  ports: LanPort[];
   logos: LogoPreferences | null;
   saveLogo: (key: string, choice: string) => Promise<void>;
   isLoading: boolean;
@@ -25,6 +26,7 @@ let inFlightFetch: Promise<void> | null = null;
 
 export const useLanStore = create<LanState>((set, get) => ({
   devices: [],
+  ports: [],
   logos: null,
   saveLogo: async (key, choice) => {
     if (!isSharedLogo(choice) && choice !== 'inherit') throw new Error('Logo invalide.');
@@ -54,7 +56,7 @@ export const useLanStore = create<LanState>((set, get) => ({
 
       try {
         const previousLogos = get().logos;
-        const response: ApiResponse<LanHost[]> & { logos?: LogoPreferences } =
+        const response: ApiResponse<LanHost[]> & { logos?: LogoPreferences; ports?: LanPort[] } =
           await api.get<LanHost[]>(API_ROUTES.LAN_DEVICES);
 
         if (response.success && response.result) {
@@ -124,6 +126,7 @@ export const useLanStore = create<LanState>((set, get) => ({
               isRepeater,
               repeaterId: host.repeater_id,
               parentId: host.parent_id,
+              switchPort: host.switch_port,
               accessPoint
             };
           });
@@ -136,6 +139,7 @@ export const useLanStore = create<LanState>((set, get) => ({
 
           set({
             devices,
+            ports: response.ports ?? [],
             // A save may have completed while this request was in flight.
             ...(previousLogos === get().logos && response.logos ? { logos: response.logos } : {}),
             isLoading: false,

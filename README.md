@@ -424,6 +424,7 @@ Au premier lancement, vous devrez autoriser l'application sur la Freebox :
 ### Visualisation Reseau
 - **Topologie interactive** - Carte du reseau avec la Freebox au centre, l'ISP et tous les appareils connectes
 - **Flux animes** - Flux de particules animees pour le WiFi, lignes solides pour l'Ethernet
+- **Debits des ports de la Freebox** - Debit total de chaque port utilise et nombre d'appareils branches dessus, au-dessus de la legende (en haut de la vue Liste sur telephone). La Freebox mesure le trafic par port, pas par appareil : les appareils qui partagent un port, derriere un switch par exemple, affichent le nom de ce port a la place d'un debit.
 - **Pan & Zoom** - Navigation libre avec deplacement, zoom molette/boutons et reset
 - **Logos des appareils** - Affichage automatique des icones de produits et des logos de marques (Apple, Samsung, Google, etc.), integres a l'application ([custom-brand-icons](https://github.com/elax46/custom-brand-icons)) ou via [logo.dev](https://logo.dev) (optionnel, voir [configuration](#logos-des-appareils-optionnel))
 - **Mode sans cle** - Fonctionne sans cle API avec les icones integrees et des icones generiques (Lucide Icons)

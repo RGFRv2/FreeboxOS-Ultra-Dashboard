@@ -22,6 +22,11 @@ const ISP_X = 80;
 const HUB_X = 260;
 const ROOT_DEVICES_X = 500;
 
+const VIEW_MARGIN = 24;
+const PANEL_GAP = 8;
+const CARDS_LEFT = ROOT_DEVICES_X - CARD_WIDTH / 2;
+const HUB_BOTTOM = 60; // From the center of the Freebox to the bottom of its rates
+
 export interface PositionedNode {
   device: Device;
   x: number;
@@ -108,6 +113,35 @@ export function getNetworkColumnLimit(width: number, height: number): number {
   const byAspect = aspect < 1.85 ? 5 : aspect < 2.45 ? 6 : 7;
   const byWidth = Math.floor((width - 700) / COL_STEP_X);
   return Math.max(byAspect, Math.min(8, byWidth));
+}
+
+/**
+ * Zoom and offset that show the whole graph, centered. `panel` is the top right
+ * corner of a panel laid over the bottom left of the view: the cards stay on its
+ * right and the Freebox above it.
+ */
+export function fitNetworkView(
+  graph: { width: number; height: number },
+  view: { width: number; height: number },
+  minZoom: number,
+  panel?: { right: number; top: number }
+): { zoom: number; x: number; y: number } {
+  const scales = [
+    (view.width - VIEW_MARGIN * 2) / graph.width,
+    (view.height - VIEW_MARGIN * 2) / graph.height,
+  ];
+  if (panel) {
+    scales.push((view.width - VIEW_MARGIN - panel.right - PANEL_GAP) / (graph.width - CARDS_LEFT));
+  }
+  const zoom = Math.min(1, Math.max(minZoom, Math.min(...scales)));
+  const x = (view.width - graph.width * zoom) / 2;
+  const y = (view.height - graph.height * zoom) / 2;
+  if (!panel) return { zoom, x, y };
+  return {
+    zoom,
+    x: Math.max(x, panel.right + PANEL_GAP - CARDS_LEFT * zoom),
+    y: Math.min(y, panel.top - PANEL_GAP - (graph.height / 2 + HUB_BOTTOM) * zoom),
+  };
 }
 
 function gridColumns(count: number, limit: number): number {

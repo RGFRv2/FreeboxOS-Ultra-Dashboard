@@ -48,6 +48,7 @@ export interface Device {
   isRepeater?: boolean;
   repeaterId?: number;
   parentId?: string;
+  switchPort?: number;  // Freebox Ethernet port the device is behind (LanPort.id)
   accessPoint?: {
     type?: 'gateway' | 'repeater';
     mac?: string;
