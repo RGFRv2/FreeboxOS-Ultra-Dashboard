@@ -24,6 +24,7 @@ import { useConnectionStore } from '../stores/connectionStore';
 import { useCapabilitiesStore } from '../stores/capabilitiesStore';
 import { usePolling } from '../hooks/usePolling';
 import { formatSpeed } from '../utils/constants';
+import { addRates, formatRate, maxRate, type Rate } from '../utils/deviceRates';
 import {
   computeNetworkLayout,
   getNetworkColumnLimit,
@@ -220,8 +221,8 @@ const FlowLine: React.FC<{
 const DeviceNode: React.FC<{
   node: PositionedNode;
   parentName?: string;
-  displayRateDown?: number;
-  displayRateUp?: number;
+  rateDown: Rate;
+  rateUp: Rate;
   isHighlighted: boolean;
   isDimmed: boolean;
   isSelected: boolean;
@@ -231,8 +232,8 @@ const DeviceNode: React.FC<{
 }> = ({
   node,
   parentName,
-  displayRateDown,
-  displayRateUp,
+  rateDown,
+  rateUp,
   isHighlighted,
   isDimmed,
   isSelected,
@@ -241,14 +242,8 @@ const DeviceNode: React.FC<{
   onSelect,
 }) => {
   const { device, x, y, isRepeaterNode, childCount } = node;
-  const rawDown = device.active
-    ? (displayRateDown ?? device.rateDown ?? (device.speedDown * 1_000_000) / 8)
-    : 0;
-  const rawUp = device.active
-    ? (displayRateUp ?? device.rateUp ?? (device.speedUp * 1_000_000) / 8)
-    : 0;
-  const speedDown = device.active ? formatSpeed(rawDown) : '0 b/s';
-  const speedUp = device.active ? formatSpeed(rawUp) : '0 b/s';
+  const rawDown = device.active ? rateDown : 0;
+  const rawUp = device.active ? rateUp : 0;
   const cardHeight = isRepeaterNode ? REPEATER_CARD_HEIGHT : CARD_HEIGHT;
   const bandLabel = device.connection === 'wifi' ? formatBandBadge(device.accessPoint?.band) : null;
   const signal = device.active && device.connection === 'wifi' ? device.accessPoint?.signal : undefined;
@@ -364,7 +359,7 @@ const DeviceNode: React.FC<{
                   : 'text-gray-600'
             }`}
           >
-            ↓ {speedDown}
+            ↓ {formatRate(rawDown)}
           </span>
           <span
             className={`whitespace-nowrap tabular-nums ${
@@ -375,7 +370,7 @@ const DeviceNode: React.FC<{
                   : 'text-gray-600'
             }`}
           >
-            ↑ {speedUp}
+            ↑ {formatRate(rawUp)}
           </span>
         </div>
       </div>
@@ -755,11 +750,11 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
       childrenByParent.set(dev.parentId, list);
     }
 
-    const agg = new Map<string, { down: number; up: number }>();
+    const agg = new Map<string, { down: Rate; up: Rate }>();
     for (const dev of devices) {
       if (!dev.isRepeater) continue;
-      let down = 0;
-      let up = 0;
+      let down: Rate = null;
+      let up: Rate = null;
       const visited = new Set<string>([dev.id]);
       const queue: Device[] = [...(childrenByParent.get(dev.id) ?? [])];
       while (queue.length > 0) {
@@ -767,8 +762,8 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
         if (visited.has(child.id)) continue;
         visited.add(child.id);
         if (child.active) {
-          down += child.rateDown ?? (child.speedDown * 1_000_000) / 8;
-          up += child.rateUp ?? (child.speedUp * 1_000_000) / 8;
+          down = addRates(down, child.rateDown);
+          up = addRates(up, child.rateUp);
         }
         for (const grandChild of childrenByParent.get(child.id) ?? []) {
           if (!visited.has(grandChild.id)) {
@@ -1272,16 +1267,16 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({ onBack }) => {
             const isDimmed =
               highlight.isActive && !highlight.visibleNodeIds.has(node.device.id);
             const parentName = node.parentId !== 'hub' ? deviceNameById.get(node.parentId) : undefined;
-            const ownDown = node.device.rateDown ?? (node.device.speedDown * 1_000_000) / 8;
-            const ownUp = node.device.rateUp ?? (node.device.speedUp * 1_000_000) / 8;
             const agg = node.isRepeaterNode ? repeaterAggRatesById.get(node.device.id) : undefined;
+            const rateDown = maxRate(node.device.rateDown, agg?.down ?? null);
+            const rateUp = maxRate(node.device.rateUp, agg?.up ?? null);
             return (
               <DeviceNode
                 key={node.device.id}
                 node={node}
                 parentName={parentName}
-                displayRateDown={node.isRepeaterNode ? Math.max(ownDown, agg?.down ?? 0) : undefined}
-                displayRateUp={node.isRepeaterNode ? Math.max(ownUp, agg?.up ?? 0) : undefined}
+                rateDown={rateDown}
+                rateUp={rateUp}
                 isHighlighted={isHighlighted}
                 isDimmed={isDimmed}
                 isSelected={selectedId === node.device.id}

@@ -38,6 +38,12 @@ export interface RateEnrichmentSources {
   switchPortStatsById?: Map<number, SwitchPortStatsLike>;
 }
 
+/** Exact bytes/s seen from the device. null: the Freebox gives no measurement. */
+interface MeasuredRates {
+  rate_down: number | null;
+  rate_up: number | null;
+}
+
 interface RateStats {
   txRate?: number;
   rxRate?: number;
@@ -232,7 +238,7 @@ export class DeviceRateTracker {
     hosts: T[],
     sources: RateEnrichmentSources = {},
     nowMs = Date.now()
-  ): Array<T & { rate_down: number; rate_up: number }> {
+  ): Array<T & MeasuredRates> {
     // 1. Aggregate WiFi stations by MAC (summing across APs for Wi-Fi 7 MLO)
     const wifiStationByMac = new Map<string, RateStats>();
     for (const station of sources.wifiStations ?? []) {
@@ -367,8 +373,12 @@ export class DeviceRateTracker {
       }
       const delta = { down: deltaDown, up: deltaUp };
 
-      const rate_down = Math.max(0, Math.round(nativeDown > 0 ? nativeDown : delta.down));
-      const rate_up = Math.max(0, Math.round(nativeUp > 0 ? nativeUp : delta.up));
+      // A direction that no candidate measures is unknown, not idle
+      const downMeasured = Boolean(downSource) || candidates.some((c) => c.stats?.txRate !== undefined);
+      const upMeasured = Boolean(upSource) || candidates.some((c) => c.stats?.rxRate !== undefined);
+
+      const rate_down = downMeasured ? Math.max(0, Math.round(nativeDown > 0 ? nativeDown : delta.down)) : null;
+      const rate_up = upMeasured ? Math.max(0, Math.round(nativeUp > 0 ? nativeUp : delta.up)) : null;
 
       return {
         ...host,

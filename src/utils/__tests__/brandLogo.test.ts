@@ -8,7 +8,7 @@ import type { Device } from '../../types/index.js';
 
 const device = (vendor: string, name = 'Appareil test', extra: Partial<Device> = {}): Device => ({
   id: 'ether-00:00:5e:00:53:03', name, type: 'phone', connection: 'wifi',
-  speedDown: 0, speedUp: 0, active: true, mac: '00:00:5E:00:53:03', ip: '192.0.2.11',
+  rateDown: 0, rateUp: 0, active: true, mac: '00:00:5E:00:53:03', ip: '192.0.2.11',
   vendor, logoHints: { vendor, names: [name] }, ...extra,
 });
 const KEY = 'pk_example-123';

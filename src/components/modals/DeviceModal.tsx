@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { RotateCw, X } from 'lucide-react';
 import { useLanStore } from '../../stores/lanStore';
 import { normalizeWifiBandLabel } from '../../utils/wifiBands';
-import { formatSpeed } from '../../utils/constants';
+import { formatRate } from '../../utils/deviceRates';
 import { wifiSignal } from '../../utils/wifiSignal';
 import { LogoEditor } from './LogoEditor';
 import { api } from '../../api/client';
@@ -78,8 +78,8 @@ const DeviceModal: React.FC<{ device: Device; close: () => void }> = ({ device, 
         {device.active && <>
           <p className="break-words text-xs text-gray-300">Via {parent || 'Freebox'}</p>
           <div className="flex flex-wrap gap-3 text-xs">
-            <span className="text-blue-300">↓ {formatSpeed(device.rateDown ?? device.speedDown * 125000)}</span>
-            <span className="text-emerald-300">↑ {formatSpeed(device.rateUp ?? device.speedUp * 125000)}</span>
+            <span className="text-blue-300">↓ {formatRate(device.rateDown)}</span>
+            <span className="text-emerald-300">↑ {formatRate(device.rateUp)}</span>
           </div>
         </>}
       </div>}

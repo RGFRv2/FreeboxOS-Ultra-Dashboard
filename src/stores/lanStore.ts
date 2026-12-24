@@ -72,21 +72,6 @@ export const useLanStore = create<LanState>((set, get) => ({
 
             const isActive = Boolean(host.active && host.reachable);
 
-            // Exact bytes/s (Freebox TX -> client download, Freebox RX -> client upload)
-            const rateDown = isActive
-              ? (typeof host.rate_down === 'number' && Number.isFinite(host.rate_down)
-                  ? Math.max(0, host.rate_down)
-                  : Math.max(0, host.access_point?.tx_rate || 0))
-              : 0;
-            const rateUp = isActive
-              ? (typeof host.rate_up === 'number' && Number.isFinite(host.rate_up)
-                  ? Math.max(0, host.rate_up)
-                  : Math.max(0, host.access_point?.rx_rate || 0))
-              : 0;
-
-            const speedDownMbps = Math.round(((rateDown * 8) / 1_000_000) * 100) / 100;
-            const speedUpMbps = Math.round(((rateUp * 8) / 1_000_000) * 100) / 100;
-
             const apType = host.access_point?.type;
             const normalizedApType: 'gateway' | 'repeater' | undefined =
               apType === 'gateway' || apType === 'repeater' ? apType : undefined;
@@ -128,10 +113,9 @@ export const useLanStore = create<LanState>((set, get) => ({
                 isRepeater,
               }),
               connection: connectionType,
-              speedDown: speedDownMbps,
-              speedUp: speedUpMbps,
-              rateDown,
-              rateUp,
+              // No fallback to access_point: for an Ethernet device, it counts the whole box port
+              rateDown: host.rate_down ?? null,
+              rateUp: host.rate_up ?? null,
               active: isActive,
               mac,
               ip: ipv4?.addr,

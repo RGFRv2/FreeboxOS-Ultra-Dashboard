@@ -134,9 +134,10 @@ describe('DeviceRateTracker & switch-port rate attribution', () => {
     assert.equal(byId.get('ether-nas')?.rate_up, 64_000);
     assert.equal(byId.get('ether-repeater')?.rate_down, 250_000);
     assert.equal(byId.get('ether-repeater')?.rate_up, 50_000);
-    assert.equal(byId.get('ether-a')?.rate_down, 0);
-    assert.equal(byId.get('ether-b')?.rate_down, 0);
-    assert.equal(byId.get('ether-down')?.rate_down, 0);
+    // Not measured is not idle: null, never 0
+    assert.equal(byId.get('ether-a')?.rate_down, null);
+    assert.equal(byId.get('ether-b')?.rate_down, null);
+    assert.equal(byId.get('ether-down')?.rate_down, null);
   });
 
   it('computes accurate low-speed byte-counter delta rates when native tx_rate/rx_rate are 0 or omitted', () => {
@@ -198,8 +199,8 @@ describe('DeviceRateTracker & switch-port rate attribution', () => {
 
     poll(1_000_000, 10_000);
     for (const host of poll(4_000_000, 13_000)) {
-      assert.equal(host.rate_down, 0);
-      assert.equal(host.rate_up, 0);
+      assert.equal(host.rate_down, null);
+      assert.equal(host.rate_up, null);
     }
   });
 

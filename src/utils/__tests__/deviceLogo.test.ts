@@ -8,7 +8,7 @@ import type { Device } from '../../types/index.js';
 
 const phone: Device = {
   id: 'ether-00:00:5e:00:53:02', name: 'Téléphone test', type: 'phone', connection: 'wifi',
-  speedDown: 0, speedUp: 0, active: true, mac: '00:00:5E:00:53:02', ip: '192.0.2.10',
+  rateDown: 0, rateUp: 0, active: true, mac: '00:00:5E:00:53:02', ip: '192.0.2.10',
   vendor: 'Apple, Inc.', logoHints: { vendor: 'Apple, Inc.', names: ['Téléphone test'] },
 };
 

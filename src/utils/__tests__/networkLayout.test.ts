@@ -16,8 +16,8 @@ function makeDevice(overrides: Partial<Device> & { id: string }): Device {
     name: overrides.id,
     type: 'iot',
     connection: 'wifi',
-    speedDown: 0,
-    speedUp: 0,
+    rateDown: 0,
+    rateUp: 0,
     active: true,
     ...overrides,
   };
