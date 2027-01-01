@@ -38,10 +38,8 @@ export interface Device {
   name: string;
   type: DeviceType;
   connection: 'ethernet' | 'wifi' | 'unknown';
-  speedDown: number;
-  speedUp: number;
-  rateDown?: number;  // exact bytes/s (client download)
-  rateUp?: number;    // exact bytes/s (client upload)
+  rateDown: number | null;  // exact bytes/s (client download), null when the Freebox does not measure it
+  rateUp: number | null;    // exact bytes/s (client upload), null when the Freebox does not measure it
   active: boolean;
   mac?: string;
   ip?: string;
@@ -50,6 +48,7 @@ export interface Device {
   isRepeater?: boolean;
   repeaterId?: number;
   parentId?: string;
+  switchPort?: number;  // Freebox Ethernet port the device is behind (LanPort.id)
   accessPoint?: {
     type?: 'gateway' | 'repeater';
     mac?: string;

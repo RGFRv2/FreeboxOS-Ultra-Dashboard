@@ -134,9 +134,85 @@ describe('DeviceRateTracker & switch-port rate attribution', () => {
     assert.equal(byId.get('ether-nas')?.rate_up, 64_000);
     assert.equal(byId.get('ether-repeater')?.rate_down, 250_000);
     assert.equal(byId.get('ether-repeater')?.rate_up, 50_000);
-    assert.equal(byId.get('ether-a')?.rate_down, 0);
-    assert.equal(byId.get('ether-b')?.rate_down, 0);
-    assert.equal(byId.get('ether-down')?.rate_down, 0);
+    // Not measured is not idle: null, never 0
+    assert.equal(byId.get('ether-a')?.rate_down, null);
+    assert.equal(byId.get('ether-b')?.rate_down, null);
+    assert.equal(byId.get('ether-down')?.rate_down, null);
+  });
+
+  it('sums up every port in use, in port order, and tells which port each active host is behind', () => {
+    const tracker = new DeviceRateTracker();
+    const hosts = [
+      makeHost({ id: 'nas', mac: 'AA:00:00:00:00:01' }),
+      makeHost({ id: 'tv', mac: 'AA:00:00:00:00:02' }),
+      makeHost({ id: 'pc', mac: 'AA:00:00:00:00:03' }),
+      makeHost({ id: 'asleep', mac: 'AA:00:00:00:00:04', active: false, reachable: false }),
+    ];
+    const sources = {
+      switchPorts: [
+        {
+          id: 3,
+          name: 'Ethernet 3',
+          link: 'up',
+          speed: '2500',
+          mac_list: ['02', '03', '04', 'FF'].map((end) => ({ mac: `aa:00:00:00:00:${end}` })),
+        },
+        { id: 1, link: 'up', speed: '100', mac_list: [{ mac: 'AA:00:00:00:00:01' }] },
+        { id: 2, name: 'Ethernet 2', link: 'down' },
+      ],
+      switchPortStatsById: new Map<number, SwitchPortStatsLike>([
+        [1, { tx_bytes_rate: 7_000, rx_bytes_rate: 200 }],
+        [3, { tx_bytes_rate: 40_000, rx_bytes_rate: 500_000 }],
+      ]),
+    };
+
+    assert.deepEqual(tracker.summarizePorts(hosts, sources, 10_000), [
+      { id: 1, name: 'Ethernet 1', speed: 100, device_count: 1, rate_down: 7_000, rate_up: 200 },
+      { id: 3, name: 'Ethernet 3', speed: 2500, device_count: 2, rate_down: 40_000, rate_up: 500_000 },
+    ]);
+    assert.deepEqual(
+      tracker.enrichHosts(hosts, sources, 10_000).map((h) => [h.id, h.switch_port, h.rate_down, h.rate_up]),
+      [
+        ['nas', 1, 7_000, 200],
+        ['tv', 3, null, null],
+        ['pc', 3, null, null],
+        ['asleep', undefined, 0, 0],
+      ]
+    );
+  });
+
+  it('leaves the rates unknown when a port gives no stats, or only -1 like some SFP ports', () => {
+    const switchPorts = [{ id: 9999, name: 'SFP Lan', link: 'up', mac_list: [{ mac: 'AA:00:00:00:00:01' }] }];
+    const noStats = new Map<number, SwitchPortStatsLike>();
+    const negative = new Map([[9999, { tx_bytes_rate: -1, rx_bytes_rate: -1, tx_bytes: -1, rx_good_bytes: -1 }]]);
+
+    for (const switchPortStatsById of [noStats, negative]) {
+      const tracker = new DeviceRateTracker();
+      const hosts = [makeHost({ id: 'nas', mac: 'AA:00:00:00:00:01' })];
+      const [port] = tracker.summarizePorts(hosts, { switchPorts, switchPortStatsById }, 10_000);
+      assert.deepEqual([port.rate_down, port.rate_up], [null, null]);
+      const [host] = tracker.enrichHosts(hosts, { switchPorts, switchPortStatsById }, 10_000);
+      assert.deepEqual([host.rate_down, host.rate_up], [null, null]);
+    }
+  });
+
+  it('computes port rates from the byte counters when the native rates are missing', () => {
+    const tracker = new DeviceRateTracker();
+    const poll = (bytes: number, nowMs: number) =>
+      tracker.summarizePorts(
+        [],
+        {
+          switchPorts: [{ id: 1, link: 'up' }],
+          switchPortStatsById: new Map([[1, { tx_bytes: bytes, rx_good_bytes: 2 * bytes }]]),
+        },
+        nowMs
+      )[0];
+
+    poll(10_000, 10_000);
+    const port = poll(40_000, 13_000);
+    assert.equal(port.rate_down, 10_000);
+    assert.equal(port.rate_up, 20_000);
+    assert.equal(port.device_count, 0);
   });
 
   it('computes accurate low-speed byte-counter delta rates when native tx_rate/rx_rate are 0 or omitted', () => {
@@ -198,8 +274,8 @@ describe('DeviceRateTracker & switch-port rate attribution', () => {
 
     poll(1_000_000, 10_000);
     for (const host of poll(4_000_000, 13_000)) {
-      assert.equal(host.rate_down, 0);
-      assert.equal(host.rate_up, 0);
+      assert.equal(host.rate_down, null);
+      assert.equal(host.rate_up, null);
     }
   });
 

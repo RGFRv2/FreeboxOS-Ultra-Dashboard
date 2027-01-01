@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { RotateCw, X } from 'lucide-react';
 import { useLanStore } from '../../stores/lanStore';
 import { normalizeWifiBandLabel } from '../../utils/wifiBands';
-import { formatSpeed } from '../../utils/constants';
+import { formatRate, missingRateReason } from '../../utils/deviceRates';
 import { wifiSignal } from '../../utils/wifiSignal';
 import { LogoEditor } from './LogoEditor';
 import { api } from '../../api/client';
@@ -33,6 +33,7 @@ export function useDeviceModal(devices: Device[]) {
 const DeviceModal: React.FC<{ device: Device; close: () => void }> = ({ device, close }) => {
   const mobile = window.matchMedia('(hover: none), (max-width: 767px)').matches;
   const parent = useLanStore(state => state.devices.find(d => d.id === device.parentId)?.name);
+  const missingRate = useLanStore(state => missingRateReason(device, state.ports));
   const quality = wifiSignal(device.accessPoint?.signal);
   const band = normalizeWifiBandLabel(device.accessPoint?.band);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -78,9 +79,10 @@ const DeviceModal: React.FC<{ device: Device; close: () => void }> = ({ device, 
         {device.active && <>
           <p className="break-words text-xs text-gray-300">Via {parent || 'Freebox'}</p>
           <div className="flex flex-wrap gap-3 text-xs">
-            <span className="text-blue-300">↓ {formatSpeed(device.rateDown ?? device.speedDown * 125000)}</span>
-            <span className="text-emerald-300">↑ {formatSpeed(device.rateUp ?? device.speedUp * 125000)}</span>
+            <span className="text-blue-300">↓ {formatRate(device.rateDown)}</span>
+            <span className="text-emerald-300">↑ {formatRate(device.rateUp)}</span>
           </div>
+          {missingRate && <p className="text-xs text-gray-400">{missingRate}</p>}
         </>}
       </div>}
       {!mobile && device.isRepeater && <p className="mt-4 text-sm">{repeaterLink(device)}</p>}

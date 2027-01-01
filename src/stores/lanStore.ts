@@ -4,11 +4,12 @@ import { API_ROUTES } from '../utils/constants';
 import { classifyDeviceType } from '../utils/deviceTypes';
 import { logoHints } from '../utils/logoInference';
 import { isSharedLogo, type LogoPreferences } from '../utils/deviceLogo';
-import type { ApiResponse, LanHost } from '../types/api';
+import type { ApiResponse, LanHost, LanPort } from '../types/api';
 import type { Device } from '../types';
 
 interface LanState {
   devices: Device[];
+  ports: LanPort[];
   logos: LogoPreferences | null;
   saveLogo: (key: string, choice: string) => Promise<void>;
   isLoading: boolean;
@@ -25,6 +26,7 @@ let inFlightFetch: Promise<void> | null = null;
 
 export const useLanStore = create<LanState>((set, get) => ({
   devices: [],
+  ports: [],
   logos: null,
   saveLogo: async (key, choice) => {
     if (!isSharedLogo(choice) && choice !== 'inherit') throw new Error('Logo invalide.');
@@ -54,7 +56,7 @@ export const useLanStore = create<LanState>((set, get) => ({
 
       try {
         const previousLogos = get().logos;
-        const response: ApiResponse<LanHost[]> & { logos?: LogoPreferences } =
+        const response: ApiResponse<LanHost[]> & { logos?: LogoPreferences; ports?: LanPort[] } =
           await api.get<LanHost[]>(API_ROUTES.LAN_DEVICES);
 
         if (response.success && response.result) {
@@ -71,21 +73,6 @@ export const useLanStore = create<LanState>((set, get) => ({
               : host.is_repeater && link !== 'ethernet' ? 'unknown' : 'ethernet';
 
             const isActive = Boolean(host.active && host.reachable);
-
-            // Exact bytes/s (Freebox TX -> client download, Freebox RX -> client upload)
-            const rateDown = isActive
-              ? (typeof host.rate_down === 'number' && Number.isFinite(host.rate_down)
-                  ? Math.max(0, host.rate_down)
-                  : Math.max(0, host.access_point?.tx_rate || 0))
-              : 0;
-            const rateUp = isActive
-              ? (typeof host.rate_up === 'number' && Number.isFinite(host.rate_up)
-                  ? Math.max(0, host.rate_up)
-                  : Math.max(0, host.access_point?.rx_rate || 0))
-              : 0;
-
-            const speedDownMbps = Math.round(((rateDown * 8) / 1_000_000) * 100) / 100;
-            const speedUpMbps = Math.round(((rateUp * 8) / 1_000_000) * 100) / 100;
 
             const apType = host.access_point?.type;
             const normalizedApType: 'gateway' | 'repeater' | undefined =
@@ -128,10 +115,9 @@ export const useLanStore = create<LanState>((set, get) => ({
                 isRepeater,
               }),
               connection: connectionType,
-              speedDown: speedDownMbps,
-              speedUp: speedUpMbps,
-              rateDown,
-              rateUp,
+              // No fallback to access_point: for an Ethernet device, it counts the whole box port
+              rateDown: host.rate_down ?? null,
+              rateUp: host.rate_up ?? null,
               active: isActive,
               mac,
               ip: ipv4?.addr,
@@ -140,6 +126,7 @@ export const useLanStore = create<LanState>((set, get) => ({
               isRepeater,
               repeaterId: host.repeater_id,
               parentId: host.parent_id,
+              switchPort: host.switch_port,
               accessPoint
             };
           });
@@ -152,6 +139,7 @@ export const useLanStore = create<LanState>((set, get) => ({
 
           set({
             devices,
+            ports: response.ports ?? [],
             // A save may have completed while this request was in flight.
             ...(previousLogos === get().logos && response.logos ? { logos: response.logos } : {}),
             isLoading: false,

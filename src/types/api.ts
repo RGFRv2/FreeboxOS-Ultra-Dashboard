@@ -242,8 +242,19 @@ export interface LanHost {
   is_repeater?: boolean;
   repeater_id?: number;
   parent_id?: string;
-  rate_down?: number; // exact bytes/s (Freebox -> host, client download)
-  rate_up?: number;   // exact bytes/s (host -> Freebox, client upload)
+  rate_down?: number | null; // exact bytes/s (Freebox -> host, client download), null when not measured
+  rate_up?: number | null;   // exact bytes/s (host -> Freebox, client upload), null when not measured
+  switch_port?: number;      // Freebox Ethernet port the host is behind
+}
+
+// Freebox Ethernet port in use, with the traffic of all its devices together
+export interface LanPort {
+  id: number;
+  name: string;
+  speed?: number; // link speed, Mb/s
+  rate_down: number | null;
+  rate_up: number | null;
+  device_count: number; // active devices behind the port
 }
 
 // Download types

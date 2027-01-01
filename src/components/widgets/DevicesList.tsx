@@ -8,7 +8,7 @@ import {
   ArrowUp
 } from 'lucide-react';
 import { DeviceLogo } from '../ui/DeviceLogo';
-import { formatSpeed } from '../../utils/constants';
+import { formatRate } from '../../utils/deviceRates';
 import type { Device } from '../../types';
 
 interface DevicesListProps {
@@ -52,8 +52,7 @@ export const DevicesList: React.FC<DevicesListProps> = ({ devices }) => {
       <div className="grid grid-cols-1 gap-2">
         {allDevices.map((dev) => {
           const parentDevice = dev.parentId ? deviceById.get(dev.parentId) : undefined;
-          const rateDown = dev.rateDown ?? (dev.speedDown * 1_000_000) / 8;
-          const rateUp = dev.rateUp ?? (dev.speedUp * 1_000_000) / 8;
+          const { rateDown, rateUp } = dev;
           return (
           <div
             key={dev.id}
@@ -113,11 +112,11 @@ export const DevicesList: React.FC<DevicesListProps> = ({ devices }) => {
                   <div className="hidden md:flex items-center gap-1.5 text-[10px] font-mono tabular-nums whitespace-nowrap text-gray-500">
                     <span className={`flex items-center gap-0.5 ${rateDown > 0 ? 'text-blue-400' : ''}`}>
                       <ArrowDown size={10} className="text-blue-400" />
-                      {formatSpeed(rateDown)}
+                      {formatRate(rateDown)}
                     </span>
                     <span className={`flex items-center gap-0.5 ${rateUp > 0 ? 'text-emerald-400' : ''}`}>
                       <ArrowUp size={10} className="text-emerald-400" />
-                      {formatSpeed(rateUp)}
+                      {formatRate(rateUp)}
                     </span>
                   </div>
                 )}

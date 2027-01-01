@@ -2,7 +2,9 @@ import { normalizeMac, type RawLanHost } from './repeaterTopology.js';
 
 export interface SwitchPortStatusLike {
   id: number;
+  name?: string;
   link?: string;
+  speed?: string; // Mb/s
   mac_list?: Array<{
     mac?: string;
     hostname?: string;
@@ -38,11 +40,30 @@ export interface RateEnrichmentSources {
   switchPortStatsById?: Map<number, SwitchPortStatsLike>;
 }
 
+/** Exact bytes/s seen from the device. null: the Freebox gives no measurement. */
+interface MeasuredRates {
+  rate_down: number | null;
+  rate_up: number | null;
+}
+
+/** Total traffic of a switch port in use, all its devices together. */
+export interface SwitchPortSummary extends MeasuredRates {
+  id: number;
+  name: string;
+  speed?: number; // Mb/s
+  device_count: number; // active devices of the LAN list seen on the port
+}
+
 interface RateStats {
   txRate?: number;
   rxRate?: number;
   txBytes?: number;
   rxBytes?: number;
+}
+
+interface RateCandidate {
+  tag: string;
+  stats: RateStats | undefined;
 }
 
 interface RateSample {
@@ -76,24 +97,30 @@ function mergeRateStats(target: RateStats, incoming: RateStats): RateStats {
   };
 }
 
-/**
- * Maps unambiguous Freebox switch ports (link === 'up') to host IDs.
- * - Case A: single MAC on the port resolving to a single known host.
- * - Case B: repeater uplink port where exactly one known host is a repeater and
- *   every other known host on the port is a descendant of that repeater.
- */
-export function matchSwitchPortsToHosts(
-  hosts: RawLanHost[],
-  switchPorts?: SwitchPortStatusLike[]
-): Map<number, string> {
-  const result = new Map<number, string>();
-  if (!switchPorts || switchPorts.length === 0) return result;
+function switchPortRateStats(stats: SwitchPortStatsLike): RateStats {
+  return {
+    txRate: toNonNegFinite(stats.tx_bytes_rate),
+    rxRate: toNonNegFinite(stats.rx_bytes_rate),
+    txBytes: toNonNegFinite(stats.tx_bytes),
+    rxBytes: toNonNegFinite(stats.rx_good_bytes) ?? toNonNegFinite(stats.rx_bytes),
+  };
+}
 
+export function isSwitchPortUp(port: SwitchPortStatusLike): boolean {
+  return typeof port?.id === 'number' && (port.link || '').toLowerCase() === 'up';
+}
+
+/**
+ * Known hosts behind each switch port in use, from the MAC addresses the switch
+ * sees there. macCount also includes the addresses missing from the LAN list.
+ */
+function hostsBySwitchPort(
+  hosts: RawLanHost[],
+  switchPorts: SwitchPortStatusLike[] = []
+): Array<{ port: SwitchPortStatusLike; macCount: number; knownHosts: RawLanHost[] }> {
   const hostByMac = new Map<string, RawLanHost>();
-  const hostById = new Map<string, RawLanHost>();
 
   for (const h of hosts) {
-    hostById.set(h.id, h);
     const mac = normalizeMac(h.l2ident?.id);
     if (!mac) continue;
     const existing = hostByMac.get(mac);
@@ -108,6 +135,32 @@ export function matchSwitchPortsToHosts(
     }
   }
 
+  return switchPorts.filter(isSwitchPortUp).map((port) => {
+    const macs = new Set(
+      (port.mac_list ?? [])
+        .map((entry) => normalizeMac(entry?.mac))
+        .filter((m): m is string => Boolean(m))
+    );
+    const knownHosts = [...macs]
+      .map((mac) => hostByMac.get(mac))
+      .filter((h): h is RawLanHost => Boolean(h));
+    return { port, macCount: macs.size, knownHosts };
+  });
+}
+
+/**
+ * Maps unambiguous Freebox switch ports (link === 'up') to host IDs.
+ * - Case A: single MAC on the port resolving to a single known host.
+ * - Case B: repeater uplink port where exactly one known host is a repeater and
+ *   every other known host on the port is a descendant of that repeater.
+ */
+export function matchSwitchPortsToHosts(
+  hosts: RawLanHost[],
+  switchPorts?: SwitchPortStatusLike[]
+): Map<number, string> {
+  const result = new Map<number, string>();
+  const hostById = new Map<string, RawLanHost>(hosts.map((h) => [h.id, h]));
+
   const isDescendantOf = (hostId: string, ancestorId: string): boolean => {
     const visited = new Set<string>([hostId]);
     let curr = hostById.get(hostId)?.parent_id;
@@ -120,32 +173,9 @@ export function matchSwitchPortsToHosts(
     return false;
   };
 
-  for (const port of switchPorts) {
-    if (typeof port?.id !== 'number') continue;
-    if ((port.link || '').toLowerCase() !== 'up') continue;
-
-    const macs = Array.from(
-      new Set(
-        (port.mac_list ?? [])
-          .map((entry) => normalizeMac(entry?.mac))
-          .filter((m): m is string => Boolean(m))
-      )
-    );
-    if (macs.length === 0) continue;
-
-    const knownHostById = new Map<string, RawLanHost>();
-    for (const mac of macs) {
-      const matched = hostByMac.get(mac);
-      if (matched) {
-        knownHostById.set(matched.id, matched);
-      }
-    }
-
-    const knownHosts = Array.from(knownHostById.values());
-    if (knownHosts.length === 0) continue;
-
+  for (const { port, macCount, knownHosts } of hostsBySwitchPort(hosts, switchPorts)) {
     // Case A: 1:1 single-host Ethernet port
-    if (macs.length === 1 && knownHosts.length === 1) {
+    if (macCount === 1 && knownHosts.length === 1) {
       result.set(port.id, knownHosts[0].id);
       continue;
     }
@@ -228,11 +258,77 @@ export class DeviceRateTracker {
     return { down, up };
   }
 
+  // Rates from the first candidate that has them, native rates first
+  private resolveRates(key: string, candidates: RateCandidate[], nowMs: number): MeasuredRates {
+    let nativeDown = 0;
+    for (const c of candidates) {
+      if (c.stats?.txRate !== undefined && c.stats.txRate > 0) {
+        nativeDown = c.stats.txRate;
+        break;
+      }
+    }
+
+    let nativeUp = 0;
+    for (const c of candidates) {
+      if (c.stats?.rxRate !== undefined && c.stats.rxRate > 0) {
+        nativeUp = c.stats.rxRate;
+        break;
+      }
+    }
+
+    // Pick the counter source per direction: a source may expose only one of
+    // the two counters (e.g. Wi-Fi TX only), which must not hide the other.
+    let deltaDown = 0;
+    const downSource = candidates.find((c) => c.stats?.txBytes !== undefined);
+    if (downSource?.stats) {
+      deltaDown = this.computeDeltaRate(`${key}:down`, downSource.tag, downSource.stats.txBytes ?? 0, 0, nowMs).down;
+    }
+    let deltaUp = 0;
+    const upSource = candidates.find((c) => c.stats?.rxBytes !== undefined);
+    if (upSource?.stats) {
+      deltaUp = this.computeDeltaRate(`${key}:up`, upSource.tag, 0, upSource.stats.rxBytes ?? 0, nowMs).up;
+    }
+
+    // A direction that no candidate measures is unknown, not idle
+    const downMeasured = Boolean(downSource) || candidates.some((c) => c.stats?.txRate !== undefined);
+    const upMeasured = Boolean(upSource) || candidates.some((c) => c.stats?.rxRate !== undefined);
+
+    return {
+      rate_down: downMeasured ? Math.max(0, Math.round(nativeDown > 0 ? nativeDown : deltaDown)) : null,
+      rate_up: upMeasured ? Math.max(0, Math.round(nativeUp > 0 ? nativeUp : deltaUp)) : null,
+    };
+  }
+
+  /** Every switch port in use with its total traffic, in port order. */
+  summarizePorts(
+    hosts: RawLanHost[],
+    sources: Pick<RateEnrichmentSources, 'switchPorts' | 'switchPortStatsById'>,
+    nowMs = Date.now()
+  ): SwitchPortSummary[] {
+    return hostsBySwitchPort(hosts, sources.switchPorts)
+      .map(({ port, knownHosts }) => {
+        const stats = sources.switchPortStatsById?.get(port.id);
+        const speed = Number(port.speed);
+        return {
+          id: port.id,
+          name: port.name?.trim() || `Ethernet ${port.id}`,
+          ...(speed > 0 ? { speed } : {}),
+          device_count: knownHosts.filter((h) => h.active && h.reachable).length,
+          ...this.resolveRates(
+            `port:${port.id}`,
+            [{ tag: 'switch', stats: stats && switchPortRateStats(stats) }],
+            nowMs
+          ),
+        };
+      })
+      .sort((a, b) => a.id - b.id);
+  }
+
   enrichHosts<T extends RawLanHost>(
     hosts: T[],
     sources: RateEnrichmentSources = {},
     nowMs = Date.now()
-  ): Array<T & { rate_down: number; rate_up: number }> {
+  ): Array<T & MeasuredRates & { switch_port?: number }> {
     // 1. Aggregate WiFi stations by MAC (summing across APs for Wi-Fi 7 MLO)
     const wifiStationByMac = new Map<string, RateStats>();
     for (const station of sources.wifiStations ?? []) {
@@ -288,15 +384,15 @@ export class DeviceRateTracker {
       for (const [portId, hostId] of portToHostId.entries()) {
         const portStats = sources.switchPortStatsById.get(portId);
         if (!portStats) continue;
-        const incoming: RateStats = {
-          txRate: toNonNegFinite(portStats.tx_bytes_rate),
-          rxRate: toNonNegFinite(portStats.rx_bytes_rate),
-          txBytes: toNonNegFinite(portStats.tx_bytes),
-          rxBytes: toNonNegFinite(portStats.rx_good_bytes) ?? toNonNegFinite(portStats.rx_bytes),
-        };
+        const incoming = switchPortRateStats(portStats);
         const existing = switchStatsByHostId.get(hostId);
         switchStatsByHostId.set(hostId, existing ? mergeRateStats(existing, incoming) : incoming);
       }
+    }
+
+    const switchPortByHostId = new Map<string, number>();
+    for (const { port, knownHosts } of hostsBySwitchPort(hosts, sources.switchPorts)) {
+      for (const h of knownHosts) switchPortByHostId.set(h.id, port.id);
     }
 
     // 4. Enrich every host with exact download/upload rates in bytes/sec
@@ -330,50 +426,21 @@ export class DeviceRateTracker {
           }
         : undefined;
 
-      const candidates: Array<{ tag: string; stats: RateStats | undefined }> = [
-        { tag: 'wifi', stats: mac ? wifiStationByMac.get(mac) : undefined },
-        { tag: 'switch', stats: switchStatsByHostId.get(host.id) },
-        { tag: 'repeater', stats: mac ? repeaterStatsByMac.get(mac) : undefined },
-        { tag: 'lan', stats: lanStats },
-      ];
-
-      let nativeDown = 0;
-      for (const c of candidates) {
-        if (c.stats?.txRate !== undefined && c.stats.txRate > 0) {
-          nativeDown = c.stats.txRate;
-          break;
-        }
-      }
-
-      let nativeUp = 0;
-      for (const c of candidates) {
-        if (c.stats?.rxRate !== undefined && c.stats.rxRate > 0) {
-          nativeUp = c.stats.rxRate;
-          break;
-        }
-      }
-
-      // Pick the counter source per direction: a source may expose only one of
-      // the two counters (e.g. Wi-Fi TX only), which must not hide the other.
-      let deltaDown = 0;
-      const downSource = candidates.find((c) => c.stats?.txBytes !== undefined);
-      if (downSource?.stats) {
-        deltaDown = this.computeDeltaRate(`${key}:down`, downSource.tag, downSource.stats.txBytes ?? 0, 0, nowMs).down;
-      }
-      let deltaUp = 0;
-      const upSource = candidates.find((c) => c.stats?.rxBytes !== undefined);
-      if (upSource?.stats) {
-        deltaUp = this.computeDeltaRate(`${key}:up`, upSource.tag, 0, upSource.stats.rxBytes ?? 0, nowMs).up;
-      }
-      const delta = { down: deltaDown, up: deltaUp };
-
-      const rate_down = Math.max(0, Math.round(nativeDown > 0 ? nativeDown : delta.down));
-      const rate_up = Math.max(0, Math.round(nativeUp > 0 ? nativeUp : delta.up));
+      const switchPort = switchPortByHostId.get(host.id);
 
       return {
         ...host,
-        rate_down,
-        rate_up,
+        ...this.resolveRates(
+          key,
+          [
+            { tag: 'wifi', stats: mac ? wifiStationByMac.get(mac) : undefined },
+            { tag: 'switch', stats: switchStatsByHostId.get(host.id) },
+            { tag: 'repeater', stats: mac ? repeaterStatsByMac.get(mac) : undefined },
+            { tag: 'lan', stats: lanStats },
+          ],
+          nowMs
+        ),
+        ...(switchPort !== undefined ? { switch_port: switchPort } : {}),
       };
     });
 
